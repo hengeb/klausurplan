@@ -72,6 +72,39 @@ test('„Alle Stufen anzeigen“ ruft die Liste mit ?alle=1 ab', async () => {
     assert.match(d.querySelector('.filter-leiste').textContent, /aller Stufen/);
 });
 
+test('„Nur meine Kurse“ filtert auf die eigenen Klausuren und zeigt eigene Nachschreibtermine', async () => {
+    const { w, d, calls } = await starte('klausuren', SL, fixtures(), { warteMs: 60 });
+    calls.length = 0;
+
+    const schalte = async an => {
+        const box = d.querySelector('#kl-nur-eigene');
+        box.checked = an;
+        ereignis(w, box, 'change');
+        await warten();
+    };
+
+    await schalte(true);
+    assert.equal(d.querySelectorAll('.btn-anwesenheit').length, 1);
+    assert.doesNotMatch(d.querySelector('#tab-uebersicht').textContent, /Englisch/);
+    assert.ok(d.querySelector('#kl-alle-stufen').disabled);
+    assert.ok(calls.includes('GET /klausuren/meine-nachschreibtermine'));
+
+    await schalte(false);
+    assert.equal(d.querySelectorAll('.btn-anwesenheit').length, 2);
+});
+
+test('Admin ohne Stufenleitung kann ebenfalls auf eigene Kurse filtern', async () => {
+    const { w, d } = await starte('klausuren', ['admin'], fixtures(), { warteMs: 60, meId: 99 });
+    assert.equal(d.querySelector('#kl-alle-stufen'), null);
+
+    const box = d.querySelector('#kl-nur-eigene');
+    box.checked = true;
+    ereignis(w, box, 'change');
+    await warten();
+
+    assert.match(d.querySelector('#tab-uebersicht').textContent, /Keine Klausuren in deinen eigenen Kursen/);
+});
+
 test('Stufenleitung ohne Stufe bekommt einen Hinweis', async () => {
     const fx = fixtures();
     fx['GET /me'] = { id: 2, vorname: 'A', nachname: 'B', rollen: ['stufenleitung'], stufen: [] };

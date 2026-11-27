@@ -39,7 +39,7 @@ DSGVO-konform (kein CDN, keine Analytics). Installation/Update für Menschen: [R
   nie lesen, ausgeben oder in Tests verwenden.**
 - **Neuer/geänderter Code bekommt Tests.** Unit-Tests prüfen Logik und *welche* Statements gesendet werden;
   ob das SQL stimmt, prüfen nur die Integrationstests → SQL-Änderungen immer dort absichern.
-- Stand: 357 PHP-Unit-, 95 Integrations-, 44 JS-Tests. Zeilenabdeckung von `src/`: Unit allein ≈ 99,0 %, Unit + Integration
+- Stand: 357 PHP-Unit-, 95 Integrations-, 46 JS-Tests. Zeilenabdeckung von `src/`: Unit allein ≈ 99,0 %, Unit + Integration
   ≈ 99,85 % (offen nur `exit`, private Konstruktoren). Nicht abgedeckt: `public/*.php`-Einstiegsskripte, `setup.php`, `bin/`.
 - Test-Nahtstellen im Produktivcode (nicht entfernen): `Support\Prozess::beenden()` statt `exit`,
   `Database::setInstance()`, `Router::jsonBody($roh)`, `MoodleApi::alleNutzer()/get()` (protected).
@@ -101,6 +101,8 @@ Es kann keine Stufe zugewiesen sein. Beim GOMSTH-Import wird man automatisch fü
 zuständig (Antwort `stufenleitung_neu`, im UI per Klick abgebbar; Admin ohne SL-Rolle: nicht). Eine neue
 Stufe erbt die Zuständigen der Vorgängerstufe (EF←Q2, Q1←EF, Q2←Q1 des Vorjahres). Die Zuständigkeit steuert:
 1. die Standard-Klausurliste (`GET /api/klausuren`; `?alle=1` zeigt alle Stufen; eine Liste je Stufe/Halbjahr),
+   (Admin und Stufenleitung können in der Übersicht auf „Nur meine Kurse“ filtern – rein im Frontend über
+   `lehrer_id`; dann erscheinen auch „Meine Nachschreibtermine“),
 2. Vorauswahl von Stufe/Halbjahr beim Anlegen und im Excel-Import,
 3. den ✉️-Button (nur für eigene Stufen sichtbar).
 Entzug der Rolle `stufenleitung` löscht die Zuordnungen. Als vorhanden gelten nur Stufen **mit Halbjahr**

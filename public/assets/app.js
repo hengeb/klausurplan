@@ -1642,6 +1642,8 @@ async function viewKlausuren(el) {
 
 // „Alle Stufen anzeigen“ in der Klausurübersicht (gilt, bis die Seite neu geladen wird)
 let klausurenAlleStufen = false;
+// „Nur meine Kurse“: Admin/Stufenleitung sehen nur die Klausuren, die sie selbst als Lehrkraft stellen
+let klausurenNurEigene = false;
 
 async function ladeKlausurenUebersicht(el) {
     el.innerHTML = '<p class="lade-text">Wird geladen…</p>';
@@ -1650,38 +1652,55 @@ async function ladeKlausurenUebersicht(el) {
         const nurLehrkraft = hatRolle('lehrkraft') && !hatRolle('admin', 'stufenleitung');
         const [klausuren, nachschreibtermine, me] = await Promise.all([
             apiFetch('/klausuren' + (istSL && klausurenAlleStufen ? '?alle=1' : '')),
-            nurLehrkraft ? apiFetch('/klausuren/meine-nachschreibtermine') : null,
+            nurLehrkraft || klausurenNurEigene ? apiFetch('/klausuren/meine-nachschreibtermine') : null,
             istSL ? holeMe() : null,
         ]);
-        renderKlausurenUebersicht(el, klausuren, nachschreibtermine ?? [], me);
+        // Eigene Kurse sind in jeder Liste enthalten, deshalb reicht Filtern im Browser
+        const sichtbar = klausurenNurEigene
+            ? klausuren.filter(k => Number(k.lehrer_id) === window.KLAUSURPLAN_ME_ID)
+            : klausuren;
+        renderKlausurenUebersicht(el, sichtbar, nachschreibtermine ?? [], me);
     } catch (err) {
         el.innerHTML = `<p class="fehler">${escHtml(err.message)}</p>`;
     }
 }
 
-/** Kopfzeile für Stufenleitungen: zeigt die eigenen Stufen und erlaubt, alle Stufen einzublenden. */
+/**
+ * Kopfzeile für Admin/Stufenleitung: Filter auf die eigenen Kurse; für Stufenleitungen (me gesetzt)
+ * zusätzlich die eigenen Stufen und die Möglichkeit, alle Stufen einzublenden.
+ */
 function renderKlausurenKopf(me) {
-    if (!me) return '';
+    if (!hatRolle('admin', 'stufenleitung')) return '';
 
-    const stufen = sortiereStufen(me.stufen ?? []);
-    const info = klausurenAlleStufen
-        ? 'Angezeigt werden die Klausuren <strong>aller Stufen</strong>.'
-        : stufen.length
-            ? `Angezeigt werden die Klausuren deiner Stufen (${stufen.map(s =>
-                `<strong>${escHtml(s.name)}</strong> <small>${escHtml(s.schuljahr)}</small>`).join(', ')}) und deiner eigenen Kurse.`
-            : 'Du bist für keine Stufe zuständig – angezeigt werden nur die Klausuren deiner eigenen Kurse.';
+    const stufen = sortiereStufen(me?.stufen ?? []);
+    const info = klausurenNurEigene
+        ? 'Angezeigt werden nur die Klausuren <strong>deiner eigenen Kurse</strong>.'
+        : !me || klausurenAlleStufen
+            ? 'Angezeigt werden die Klausuren <strong>aller Stufen</strong>.'
+            : stufen.length
+                ? `Angezeigt werden die Klausuren deiner Stufen (${stufen.map(s =>
+                    `<strong>${escHtml(s.name)}</strong> <small>${escHtml(s.schuljahr)}</small>`).join(', ')}) und deiner eigenen Kurse.`
+                : 'Du bist für keine Stufe zuständig – angezeigt werden nur die Klausuren deiner eigenen Kurse.';
 
     return `
         <div class="filter-leiste">
             <span>${info}</span>
             <label class="checkbox-klein">
-                <input type="checkbox" id="kl-alle-stufen" ${klausurenAlleStufen ? 'checked' : ''}> Alle Stufen anzeigen
+                <input type="checkbox" id="kl-nur-eigene" ${klausurenNurEigene ? 'checked' : ''}> Nur meine Kurse
             </label>
-            <button type="button" class="btn btn-klein btn-sekundaer" id="kl-meine-stufen">Meine Stufen verwalten</button>
+            ${me ? `
+            <label class="checkbox-klein">
+                <input type="checkbox" id="kl-alle-stufen" ${klausurenAlleStufen ? 'checked' : ''} ${klausurenNurEigene ? 'disabled' : ''}> Alle Stufen anzeigen
+            </label>
+            <button type="button" class="btn btn-klein btn-sekundaer" id="kl-meine-stufen">Meine Stufen verwalten</button>` : ''}
         </div>`;
 }
 
 function bindeKlausurenKopf(el) {
+    el.querySelector('#kl-nur-eigene')?.addEventListener('change', e => {
+        klausurenNurEigene = e.target.checked;
+        ladeKlausurenUebersicht(el);
+    });
     el.querySelector('#kl-alle-stufen')?.addEventListener('change', e => {
         klausurenAlleStufen = e.target.checked;
         ladeKlausurenUebersicht(el);
@@ -1695,8 +1714,10 @@ function renderKlausurenUebersicht(el, klausuren, nachschreibtermine = [], me = 
     const kopf = renderKlausurenKopf(me);
 
     if (klausuren.length === 0) {
-        el.innerHTML = `${kopf}<div class="karte"><p>Keine Klausuren vorhanden.
-            ${hatRolle('admin', 'stufenleitung') ? ' Nutze "Einzeln anlegen" oder "Excel-Import".' : ''}</p></div>`;
+        const hinweis = klausurenNurEigene
+            ? 'Keine Klausuren in deinen eigenen Kursen.'
+            : `Keine Klausuren vorhanden.${hatRolle('admin', 'stufenleitung') ? ' Nutze "Einzeln anlegen" oder "Excel-Import".' : ''}`;
+        el.innerHTML = `${kopf}<div class="karte"><p>${hinweis}</p></div>`;
         bindeKlausurenKopf(el);
         renderLehrkraftNachschreibtermine(el, nachschreibtermine);
         return;
