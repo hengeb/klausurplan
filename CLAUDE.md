@@ -39,7 +39,7 @@ DSGVO-konform (kein CDN, keine Analytics). Installation/Update für Menschen: [R
   nie lesen, ausgeben oder in Tests verwenden.**
 - **Neuer/geänderter Code bekommt Tests.** Unit-Tests prüfen Logik und *welche* Statements gesendet werden;
   ob das SQL stimmt, prüfen nur die Integrationstests → SQL-Änderungen immer dort absichern.
-- Stand: 352 PHP-Unit-, 95 Integrations-, 43 JS-Tests. Zeilenabdeckung von `src/`: Unit allein ≈ 99,0 %, Unit + Integration
+- Stand: 357 PHP-Unit-, 95 Integrations-, 44 JS-Tests. Zeilenabdeckung von `src/`: Unit allein ≈ 99,0 %, Unit + Integration
   ≈ 99,85 % (offen nur `exit`, private Konstruktoren). Nicht abgedeckt: `public/*.php`-Einstiegsskripte, `setup.php`, `bin/`.
 - Test-Nahtstellen im Produktivcode (nicht entfernen): `Support\Prozess::beenden()` statt `exit`,
   `Database::setInstance()`, `Router::jsonBody($roh)`, `MoodleApi::alleNutzer()/get()` (protected).
@@ -182,7 +182,8 @@ zeigt dieselbe Eingabeseite. Manuell auslösen (immer als
 
 **Moodle** (`Auth/MoodleApi`): `core_user_get_users` für `auth=ldap` und `manual` (`{MOODLE_URL}/webservice/rest/server.php`).
 Lehrkraft = Custom-Field `klasse == "Lehrkraft"`; Kürzel aus dem Nachnamen (`Gebauer (SZ)` → `SZ`); E-Mail nur für
-Lehrkräfte; Stufe aus `klasse`. Nicht mehr vorhandene, unreferenzierte, nicht-externe Konten werden gelöscht.
+Lehrkräfte; Stufe aus `klasse` (enthält es „Koop“ = Gäste anderer Schulen, wird
+immer `Koop` gespeichert und die Person bei jeder Stufe zur Zuordnung angeboten, `matchesStufe`). Nicht mehr vorhandene, unreferenzierte, nicht-externe Konten werden gelöscht.
 Ausgelöst wird `MoodleApi::sync()` auf zwei Wegen: manuell über `POST /api/admin/moodle-sync` (jederzeit, ohne
 Einschränkung) und automatisch als erster Schritt von `Cron/cron_script.php` – dort aber höchstens einmal
 täglich (`moodle_sync_status`, Tabelle mit einer Zeile `id=1`; `MoodleApi::wurdeHeuteSynchronisiert()` prüft

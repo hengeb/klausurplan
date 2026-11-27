@@ -424,12 +424,13 @@ async function ladeZuordnungen(el) {
 /**
  * Prüft ob ein Moodle-Nutzer zur Stufe eines GOMSTH-Eintrags passt.
  * - Kein Moodle-Stufe → immer anzeigen (unbekannt = nicht ausschließen)
+ * - "Koop" (Gäste anderer Schulen) → immer anzeigen
  * - GOMSTH-Stufe beginnt mit Zahl (z.B. "9a", "10b") → Moodle-Stufe muss mit
  *   derselben führenden Zahl beginnen (z.B. "9b", "10c" passen auch)
  * - Sonst (z.B. "Q2", "EF") → exakter Vergleich
  */
 function matchesStufe(moodleStufe, gomsthStufen) {
-    if (!moodleStufe) return true;
+    if (!moodleStufe || /koop/i.test(moodleStufe)) return true;
     const stufen = (gomsthStufen ?? '').split(',').map(s => s.trim()).filter(Boolean);
     if (stufen.length === 0) return true;
     for (const stufe of stufen) {

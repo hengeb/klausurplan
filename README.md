@@ -106,6 +106,8 @@ Binde das Tool anschließend in Moodle an gewünschter Stelle als Aktivität/Lin
   einem technischen Konto zuweisen und für dieses ein **Token** erzeugen → `MOODLE_API_TOKEN`.
 - Benutzerdefiniertes Profilfeld mit Kurznamen **`klasse`**: Lehrkräfte haben dort exakt den Wert `Lehrkraft`,
   Schüler*innen ihre Stufe/Klasse (z. B. `Q2` oder `Q1 Kurs 3`; das führende Kürzel wird als Stufe verwendet).
+  Gäste anderer Schulen bekommen einen Wert, der `Koop` enthält (z. B. `Koop` oder `Kooperation`); sie stehen
+  unter *Zuordnungen* bei jeder Stufe zur Auswahl.
 - Lehrkräfte haben ihr Kürzel im Nachnamen in Klammern: `Mustermann (MU)`.
 
 ### 7. Erster Start

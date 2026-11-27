@@ -281,12 +281,16 @@ class MoodleApi
     /**
      * Extrahiert die Stufe aus dem Moodle-Customfield "klasse" (z.B. "EF", "Q1", "Q2").
      * Nur das führende alphanumerische Präfix wird verwendet ("Q1 Kurs 3" → "Q1").
+     * Ausnahme: Enthält das Feld "Koop" (Gäste anderer Schulen), wird immer "Koop" geliefert.
      */
     private static function extraktStufe(array $moodleUser): ?string
     {
         foreach ($moodleUser['customfields'] ?? [] as $field) {
             if (($field['shortname'] ?? '') === 'klasse') {
                 $value = trim($field['value'] ?? '');
+                if (stripos($value, 'koop') !== false) {
+                    return 'Koop';
+                }
                 if ($value !== '' && preg_match('/^[A-Za-z0-9]+/', $value, $treffer)) {
                     return $treffer[0];
                 }

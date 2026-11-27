@@ -72,6 +72,19 @@ test('Neu zuordnen sendet POST und lädt die Ansicht neu', async () => {
     assert.ok(calls.includes('GET /stufenleitung/zuordnungen'));
 });
 
+test('Konten mit „Koop“ stehen unabhängig von der Stufe im Auswahlfeld', async () => {
+    const daten = zuordnungen();
+    daten.schueler_moodle.push(
+        { id: 10, vorname: 'Kim', nachname: 'Gast', stufe: 'Koop' },
+        { id: 11, vorname: 'Lea', nachname: 'Gast', stufe: 'Koop' },
+        { id: 12, vorname: 'Ole', nachname: 'Anders', stufe: 'EF' },
+    );
+    const { d } = await starte('zuordnungen', SL, { ...fixtures(), 'GET /stufenleitung/zuordnungen': daten });
+
+    const werte = [...d.querySelector('#tab-schueler select[data-name-roh]').options].map(o => o.value);
+    assert.deepEqual(werte, ['', '4', '10', '11']);
+});
+
 test('Ohne gewähltes Konto wird nichts gesendet', async () => {
     const { d, calls } = await starte('zuordnungen', SL, fixtures());
     calls.length = 0;
