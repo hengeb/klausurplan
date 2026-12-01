@@ -73,7 +73,11 @@ test('„Alle Stufen anzeigen“ ruft die Liste mit ?alle=1 ab', async () => {
 });
 
 test('„Nur meine Kurse“ filtert auf die eigenen Klausuren und zeigt eigene Nachschreibtermine', async () => {
-    const { w, d, calls } = await starte('klausuren', SL, fixtures(), { warteMs: 60 });
+    const fx = fixtures();
+    fx['GET /klausuren/meine-nachschreibtermine'] = [
+        { kurs_anzeigename: 'Q2 Sport GK 1', termin_datum: '2026-12-10', termin_uhrzeit: '08:00:00', nachschreiber_anzahl: 1 },
+    ];
+    const { w, d, calls } = await starte('klausuren', SL, fx, { warteMs: 60 });
     calls.length = 0;
 
     const schalte = async an => {
@@ -87,10 +91,13 @@ test('„Nur meine Kurse“ filtert auf die eigenen Klausuren und zeigt eigene N
     assert.equal(d.querySelectorAll('.btn-anwesenheit').length, 1);
     assert.doesNotMatch(d.querySelector('#tab-uebersicht').textContent, /Englisch/);
     assert.ok(d.querySelector('#kl-alle-stufen').disabled);
-    assert.ok(calls.includes('GET /klausuren/meine-nachschreibtermine'));
+    assert.match(d.querySelector('#tab-uebersicht').textContent, /Meine Nachschreibtermine/);
 
     await schalte(false);
     assert.equal(d.querySelectorAll('.btn-anwesenheit').length, 2);
+    assert.doesNotMatch(d.querySelector('#tab-uebersicht').textContent, /Meine Nachschreibtermine/);
+    // Der Filter wirkt nur im Browser: keine Anfrage an den Server
+    assert.deepEqual(calls, []);
 });
 
 test('Admin ohne Stufenleitung kann ebenfalls auf eigene Kurse filtern', async () => {

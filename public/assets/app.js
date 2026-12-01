@@ -1645,6 +1645,9 @@ let klausurenAlleStufen = false;
 // „Nur meine Kurse“: Admin/Stufenleitung sehen nur die Klausuren, die sie selbst als Lehrkraft stellen
 let klausurenNurEigene = false;
 
+// Zwischenspeicher der geladenen Daten: der Filter „Nur meine Kurse“ arbeitet rein im Browser
+let klausurenDaten = null;
+
 async function ladeKlausurenUebersicht(el) {
     el.innerHTML = '<p class="lade-text">Wird geladen…</p>';
     try {
@@ -1652,17 +1655,26 @@ async function ladeKlausurenUebersicht(el) {
         const nurLehrkraft = hatRolle('lehrkraft') && !hatRolle('admin', 'stufenleitung');
         const [klausuren, nachschreibtermine, me] = await Promise.all([
             apiFetch('/klausuren' + (istSL && klausurenAlleStufen ? '?alle=1' : '')),
-            nurLehrkraft || klausurenNurEigene ? apiFetch('/klausuren/meine-nachschreibtermine') : null,
+            // Eigene Nachschreibtermine immer mitladen, damit das Umschalten des Filters ohne Anfrage geht
+            nurLehrkraft || hatRolle('admin', 'stufenleitung') ? apiFetch('/klausuren/meine-nachschreibtermine') : null,
             istSL ? holeMe() : null,
         ]);
-        // Eigene Kurse sind in jeder Liste enthalten, deshalb reicht Filtern im Browser
-        const sichtbar = klausurenNurEigene
-            ? klausuren.filter(k => Number(k.lehrer_id) === window.KLAUSURPLAN_ME_ID)
-            : klausuren;
-        renderKlausurenUebersicht(el, sichtbar, nachschreibtermine ?? [], me);
+        klausurenDaten = { klausuren, nachschreibtermine: nachschreibtermine ?? [], me, nurLehrkraft };
+        zeigeKlausurenUebersicht(el);
     } catch (err) {
         el.innerHTML = `<p class="fehler">${escHtml(err.message)}</p>`;
     }
+}
+
+/** Rendert die Übersicht aus dem Zwischenspeicher (Filter „Nur meine Kurse“ wirkt hier, ohne Server). */
+function zeigeKlausurenUebersicht(el) {
+    const { klausuren, nachschreibtermine, me, nurLehrkraft } = klausurenDaten;
+    // Eigene Kurse sind in jeder Liste enthalten, deshalb reicht Filtern im Browser
+    const sichtbar = klausurenNurEigene
+        ? klausuren.filter(k => Number(k.lehrer_id) === window.KLAUSURPLAN_ME_ID)
+        : klausuren;
+    const zeigeNT = nurLehrkraft || klausurenNurEigene;
+    renderKlausurenUebersicht(el, sichtbar, zeigeNT ? nachschreibtermine : [], me);
 }
 
 /**
@@ -1699,7 +1711,7 @@ function renderKlausurenKopf(me) {
 function bindeKlausurenKopf(el) {
     el.querySelector('#kl-nur-eigene')?.addEventListener('change', e => {
         klausurenNurEigene = e.target.checked;
-        ladeKlausurenUebersicht(el);
+        if (klausurenDaten) zeigeKlausurenUebersicht(el); else ladeKlausurenUebersicht(el);
     });
     el.querySelector('#kl-alle-stufen')?.addEventListener('change', e => {
         klausurenAlleStufen = e.target.checked;
@@ -1745,7 +1757,7 @@ function renderKlausurenUebersicht(el, klausuren, nachschreibtermine = [], me = 
     el.innerHTML = kopf + sortiert.map(g => `
         <div class="karte">
             <h3 class="karte-titel">${escHtml(g.label)}</h3>
-            <table class="klausur-tabelle">
+            <table class="klausur-tabelle klausur-karten">
                 <thead>
                     <tr>
                         <th>Kurs</th>
@@ -1890,14 +1902,14 @@ function renderKlausurZeile(k) {
 
     return `
         <tr data-klausur-id="${k.id}">
-            <td>${escHtml(k.kurs_anzeigename)}${k.klausur_nr > 1 ? ` <span class="klausur-nr">(Nr. ${k.klausur_nr})</span>` : ''}</td>
-            <td>${escHtml(k.kursart)}</td>
-            <td>${lk}</td>
-            <td>${datum}</td>
-            <td>${uhrzeit}</td>
-            <td>${dauer}</td>
-            <td>${k.schueler_anzahl}</td>
-            <td class="td-aw-status">${renderAnwesenheitStatus(k)}</td>
+            <td class="td-kurs">${escHtml(k.kurs_anzeigename)}${k.klausur_nr > 1 ? ` <span class="klausur-nr">(Nr. ${k.klausur_nr})</span>` : ''}</td>
+            <td data-label="Art">${escHtml(k.kursart)}</td>
+            <td data-label="Lehrkraft">${lk}</td>
+            <td data-label="Datum">${datum}</td>
+            <td data-label="Uhrzeit">${uhrzeit}</td>
+            <td data-label="Dauer">${dauer}</td>
+            <td data-label="TN">${k.schueler_anzahl}</td>
+            <td class="td-aw-status" data-label="Anwesenheit">${renderAnwesenheitStatus(k)}</td>
             <td class="td-aktionen">${aktionen.join(' ')}</td>
         </tr>`;
 }
@@ -2308,7 +2320,7 @@ async function zeigeAnwesenheitDialog(klausur, nachSpeichern = null) {
 
         return `
         <tr class="aw-zeile" data-id="${e.kurs_schueler_id}" data-aid="${e.anwesenheit_id ?? ''}">
-            <td>${name}</td>
+            <td class="aw-name">${name}</td>
             <td class="td-status">
                 <div class="status-gruppe">
                     <button type="button" class="btn-status ${e.status === 'anwesend' ? 'aktiv status-anwesend' : ''}"
@@ -2319,10 +2331,9 @@ async function zeigeAnwesenheitDialog(klausur, nachSpeichern = null) {
                             data-status="ausstehend">?</button>
                 </div>
             </td>
-            <td>
+            <td class="aw-td-kommentar">
                 <input type="text" class="aw-kommentar" placeholder="Kommentar"
-                       value="${escHtml(e.kommentar ?? '')}"
-                       style="width:100%;max-width:200px;padding:.25rem .4rem;border:1px solid #ccc;border-radius:3px;font-size:.875rem">
+                       value="${escHtml(e.kommentar ?? '')}">
             </td>
             ${hatRolle('admin', 'stufenleitung') ? `
             <td>
