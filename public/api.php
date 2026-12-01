@@ -54,6 +54,14 @@ $router->post('/admin/moodle-sync', function (): array {
     return AdminApi::moodleSync();
 }, 'admin');
 
+$router->get('/admin/migrationen', function (): array {
+    return AdminApi::getMigrationen();
+}, 'admin');
+
+$router->post('/admin/migrationen', function (): array {
+    return AdminApi::runMigrationen();
+}, 'admin');
+
 // ------------------------------------------------------------------
 // Admin – Fächerbezeichnungen
 // ------------------------------------------------------------------

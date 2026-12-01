@@ -75,3 +75,36 @@ test('Reine Schüler*innen landen direkt in „Meine Klausuren“', async () => 
     assert.match(d.querySelector('#app').textContent, /Q2 Sport/);
     assert.equal(d.querySelector('.tab[data-tab="neu"]'), null);
 });
+
+test('Datenbank-Update: Admin sieht den Hinweis und spielt die Migrationen per Button ein', async () => {
+    const fx = { ...fixtures(), 'GET /admin/migrationen': { ausstehend: ['007_kurs_lehrer_manuell.sql'] }, 'POST /admin/migrationen': { angewendet: ['007_kurs_lehrer_manuell.sql'] } };
+    const { d, calls } = await starte('admin', ['admin'], fx);
+
+    const balken = d.querySelector('.db-update-balken');
+    assert.ok(balken);
+    assert.match(balken.textContent, /007_kurs_lehrer_manuell\.sql/);
+
+    d.querySelector('#db-update-btn').click();
+    await warten();
+    assert.ok(calls.includes('POST /admin/migrationen'));
+    assert.equal(d.querySelector('.db-update-balken'), null, 'Hinweis verschwindet');
+});
+
+test('Datenbank-Update: ohne ausstehende Migrationen oder ohne Admin-Rolle kein Hinweis', async () => {
+    const { d } = await starte('admin', ['admin'], { ...fixtures(), 'GET /admin/migrationen': { ausstehend: [] } });
+    assert.equal(d.querySelector('.db-update-balken'), null);
+
+    const { d: d2, calls } = await starte('klausuren', ['lehrkraft'], { 'GET /klausuren': [], 'GET /klausuren/meine-nachschreibtermine': [] });
+    assert.equal(d2.querySelector('.db-update-balken'), null);
+    assert.ok(!calls.includes('GET /admin/migrationen'), 'Nicht-Admins fragen gar nicht erst an');
+});
+
+test('Datenbank-Update: Fehler beim Einspielen wird angezeigt', async () => {
+    const fx = { ...fixtures(), 'GET /admin/migrationen': { ausstehend: ['007_x.sql'] } };
+    const { d } = await starte('admin', ['admin'], fx); // POST hat keine Testdaten → 404 mit Meldung
+
+    d.querySelector('#db-update-btn').click();
+    await warten();
+    assert.match(d.querySelector('#db-update-meldung').textContent, /keine Testdaten/);
+    assert.equal(d.querySelector('#db-update-btn').disabled, false);
+});

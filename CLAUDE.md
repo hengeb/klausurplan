@@ -39,7 +39,7 @@ DSGVO-konform (kein CDN, keine Analytics). Installation/Update für Menschen: [R
   nie lesen, ausgeben oder in Tests verwenden.**
 - **Neuer/geänderter Code bekommt Tests.** Unit-Tests prüfen Logik und *welche* Statements gesendet werden;
   ob das SQL stimmt, prüfen nur die Integrationstests → SQL-Änderungen immer dort absichern.
-- Stand: 364 PHP-Unit-, 100 Integrations-, 50 JS-Tests. Zeilenabdeckung von `src/`: Unit allein ≈ 99,0 %, Unit + Integration
+- Stand: 366 PHP-Unit-, 100 Integrations-, 53 JS-Tests. Zeilenabdeckung von `src/`: Unit allein ≈ 99,0 %, Unit + Integration
   ≈ 99,85 % (offen nur `exit`, private Konstruktoren). Nicht abgedeckt: `public/*.php`-Einstiegsskripte, `setup.php`, `bin/`.
 - Test-Nahtstellen im Produktivcode (nicht entfernen): `Support\Prozess::beenden()` statt `exit`,
   `Database::setInstance()`, `Router::jsonBody($roh)`, `MoodleApi::alleNutzer()/get()` (protected).
@@ -56,7 +56,7 @@ public/                    Document Root
   api.php                  REST-Einstieg, alle Routen (Router), Rollen je Route
   lti-launch.php           LTI-1.3-Launch (Moodle → Tool)
   lti-jwks.php             öffentlicher Schlüssel (JWKS) für Moodle
-  setup.php                Setup-Assistent im Browser (SETUP_TOKEN in .env; inkl. Datenbank-Update), danach Token entfernen
+  setup.php                Setup-Assistent im Browser (SETUP_TOKEN in .env), danach Token entfernen
   .htaccess                Rewrites (/api/* → api.php), CSP + nosniff (mod_headers)
   assets/app.js            gesamtes Frontend (Views, Dialoge, apiFetch), assets/app.css
   templates/               layout.php (Shell, setzt window.KLAUSURPLAN_ROLLEN / _ME_ID), Hinweisseiten
@@ -130,7 +130,8 @@ Namen deutsch, snake_case, Tabellen im Plural.
 neues, möglichst idempotentes Delta `00N_beschreibung.sql` (MariaDB **und** MySQL: kein `ADD COLUMN IF NOT EXISTS`,
 stattdessen `information_schema`-Prüfung + `PREPARE`). Neue Migration **auch in die Tabelle im README (Abschnitt „Update“)
 eintragen**. Tests: `SchemaMigrationTest`.
-`public/setup.php` („Datenbank aktualisieren“, nur mit `SETUP_TOKEN`) spielt über `Models/Migrationen` alle noch nicht in
+Admins sehen bei ausstehenden Deltas einen Hinweisbalken mit Button (`pruefeDatenbankUpdate()` im Frontend,
+`GET/POST /api/admin/migrationen`); `Models/Migrationen` spielt alle noch nicht in
 `schema_migrationen` vermerkten Deltas ab 002 ein (Anweisung für Anweisung, Abbruch beim ersten Fehler). Weil die Tabelle bei
 bestehenden Installationen anfangs leer ist, **müssen neue Deltas mehrfach ausführbar sein**; nur 002 hat eine Bedingung
 (`Migrationen::BEDINGUNGEN`: Spalte `raum` noch da). Trenner in der SQL-Datei: `;` am Zeilenende, Kommentare nur als eigene `--`-Zeilen.
@@ -207,7 +208,7 @@ der Rest des Cronjobs (Anwesenheits-Mails) läuft trotzdem weiter; der nächste 
 
 ## API (`public/api.php`)
 
-`GET /api/me` · Admin: `/admin/benutzer[/{id}/rollen]`, `/admin/moodle-sync`, `/admin/faecher[/{k}]`, `/admin/stufen`,
+`GET /api/me` · Admin: `/admin/benutzer[/{id}/rollen]`, `/admin/moodle-sync`, `/admin/migrationen`, `/admin/faecher[/{k}]`, `/admin/stufen`,
 `/admin/benutzer/{id}/stufenleitungen` · Stufenleitung: `/stufenleitung/gomsth-import`, `…/zuordnungen` (GET/POST),
 `…/moodle-schueler`, `…/externe-lehrkraefte[/{id}]`, `…/meine-stufen[/{id}]`, `…/lehrkraefte`, `…/halbjahre[/{id}/kurse]`,
 `…/halbjahr-vorschlag`, `…/kurse/{id}[/schueler|/lehrkraft|/zusatz-schueler[/{ks}]]`, `…/entschuldigung/{id}`,

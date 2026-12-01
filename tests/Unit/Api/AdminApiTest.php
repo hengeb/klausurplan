@@ -86,6 +86,31 @@ final class AdminApiTest extends TestCase
         $this->erwarteFehler(fn () => AdminApi::moodleSync(), 'nicht konfiguriert');
     }
 
+    // ------------------------------------------------------------------ Datenbank-Updates
+
+    public function testMigrationenOhneTabelleSindAlleAusstehend(): void
+    {
+        $this->db->onScalar('/information_schema\.TABLES/', 0);
+
+        $ausstehend = AdminApi::getMigrationen()['ausstehend'];
+
+        $this->assertContains('002_remove_raum.sql', $ausstehend);
+        $this->assertNotContains('001_schema.sql', $ausstehend);
+        $this->assertSame([], $this->db->aufrufe('/CREATE TABLE/'), 'Lesen verändert die Datenbank nicht');
+    }
+
+    public function testMigrationenAnwendenLegtTabelleAnUndVermerktJede(): void
+    {
+        $this->db->onScalar('/information_schema\.TABLES/', 0);
+        $this->db->onScalar('/information_schema\.COLUMNS/', 0); // 002: Spalte schon weg
+
+        $angewendet = AdminApi::runMigrationen()['angewendet'];
+
+        $this->assertContains('007_kurs_lehrer_manuell.sql', $angewendet);
+        $this->assertCount(1, $this->db->aufrufe('/CREATE TABLE IF NOT EXISTS schema_migrationen/'));
+        $this->assertCount(count($angewendet), $this->db->aufrufe('/INSERT INTO schema_migrationen/'));
+    }
+
     // ------------------------------------------------------------------ Fächer
 
     public function testFaecherliste(): void

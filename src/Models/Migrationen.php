@@ -9,7 +9,7 @@ use RuntimeException;
 
 /**
  * Spielt die Delta-Migrationen (`migrations/00N_*.sql`, ab 002) für bestehende Installationen ein.
- * Gedacht für die Setup-Seite (kein Shell-Zugriff auf dem Server nötig).
+ * Gedacht für den Button in der Administration (kein Shell-Zugriff auf dem Server nötig).
  *
  * Welche Migration schon lief, steht in `schema_migrationen`. Bei der ersten Benutzung ist die Tabelle
  * leer; deshalb müssen alle Deltas mehrfach ausführbar sein (siehe README). Die einzige Ausnahme, 002,
@@ -47,8 +47,14 @@ final class Migrationen
     /** @return list<string> Deltas, die noch nicht eingespielt sind */
     public function ausstehend(): array
     {
-        $this->stelleTabelleSicher();
-        $erledigt = $this->db->query('SELECT dateiname FROM schema_migrationen')->fetchAll(PDO::FETCH_COLUMN);
+        // Rein lesend (läuft bei jedem Seitenaufruf der Admins): fehlt die Tabelle, ist noch nichts vermerkt
+        $vorhanden = (int) $this->db->query(
+            "SELECT COUNT(*) FROM information_schema.TABLES
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'schema_migrationen'"
+        )->fetchColumn() > 0;
+        $erledigt = $vorhanden
+            ? $this->db->query('SELECT dateiname FROM schema_migrationen')->fetchAll(PDO::FETCH_COLUMN)
+            : [];
         return array_values(array_diff($this->alle(), $erledigt));
     }
 
@@ -60,6 +66,7 @@ final class Migrationen
      */
     public function anwenden(): array
     {
+        $this->stelleTabelleSicher();
         $angewendet = [];
         foreach ($this->ausstehend() as $name) {
             $this->fuehreAus($name);

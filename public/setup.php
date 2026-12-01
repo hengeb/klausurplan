@@ -17,7 +17,6 @@ use ceLTIc\LTI\DataConnector\DataConnector;
 use ceLTIc\LTI\Enum\LtiVersion;
 use Klausurplan\Auth\LtiHandler;
 use Klausurplan\Models\Database;
-use Klausurplan\Models\Migrationen;
 
 require_once __DIR__ . '/../vendor/autoload.php';
 
@@ -110,26 +109,6 @@ if ($aktion === 'plattform_registrieren') {
     }
 }
 
-if ($aktion === 'datenbank_aktualisieren') {
-    try {
-        $angewendet = (new Migrationen(Database::getInstance()))->anwenden();
-        $meldung = $angewendet
-            ? 'Datenbank aktualisiert: ' . implode(', ', $angewendet)
-            : 'Die Datenbank ist bereits auf dem neuesten Stand.';
-    } catch (Throwable $e) {
-        $fehler = 'Datenbank-Update fehlgeschlagen: ' . $e->getMessage();
-    }
-}
-
-// Ausstehende Datenbank-Updates (Fehler hier sollen die Seite nicht blockieren, z.B. ohne DB-Verbindung)
-$ausstehendeMigrationen = [];
-$migrationFehler = '';
-try {
-    $ausstehendeMigrationen = (new Migrationen(Database::getInstance()))->ausstehend();
-} catch (Throwable $e) {
-    $migrationFehler = $e->getMessage();
-}
-
 $schluesselVorhanden = file_exists($keyFilePath);
 $jwksUrl = $appUrl . '/lti-jwks.php';
 $launchUrl = $appUrl . '/lti-launch.php';
@@ -177,27 +156,6 @@ Nach Abschluss <strong>SETUP_TOKEN aus <code>.env</code> entfernen</strong>.</p>
 <?php if ($fehler): ?>
 <div class="fehler">✗ <?= h($fehler) ?></div>
 <?php endif; ?>
-
-<!-- ============================================================ -->
-<!-- Datenbank-Updates (Migrationen)                              -->
-<!-- ============================================================ -->
-<div class="schritt <?= $ausstehendeMigrationen || $migrationFehler ? '' : 'ok' ?>">
-    <h2>Datenbank aktualisieren</h2>
-    <?php if ($migrationFehler): ?>
-    <p><span class="badge-neu">✗ Kein Zugriff auf die Datenbank:</span> <?= h($migrationFehler) ?></p>
-    <?php elseif ($ausstehendeMigrationen): ?>
-    <p><span class="badge-neu">Ausstehend:</span> <?= h(implode(', ', $ausstehendeMigrationen)) ?></p>
-    <p class="hinweis">Nach einem Update der Dateien hier einmal ausführen (statt die SQL-Dateien in phpMyAdmin einzuspielen).
-    Neuinstallationen importieren zuerst <code>migrations/001_schema.sql</code>.</p>
-    <form method="post">
-        <input type="hidden" name="token" value="<?= h($tokenParam) ?>">
-        <input type="hidden" name="aktion" value="datenbank_aktualisieren">
-        <button type="submit">Datenbank jetzt aktualisieren</button>
-    </form>
-    <?php else: ?>
-    <p><span class="badge-ok">✓ Auf dem neuesten Stand</span></p>
-    <?php endif; ?>
-</div>
 
 <!-- ============================================================ -->
 <!-- Schritt 1: RSA-Schlüssel                                     -->

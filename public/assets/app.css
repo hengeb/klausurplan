@@ -61,6 +61,19 @@ nav#nav a {
 nav#nav a:hover { color: #1a3a5c; }
 nav#nav a.aktiv { color: #1a3a5c; border-bottom-color: #1a3a5c; font-weight: 600; }
 
+/* Hinweis für Admins: Datenbank-Update ausstehend */
+.db-update-balken {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    padding: 0.6rem 1.25rem;
+    background: #fff3cd;
+    border-bottom: 1px solid #e6cf7a;
+    color: #5c4a00;
+    font-size: 0.875rem;
+}
+
 main {
     max-width: 1200px;
     margin: 1.5rem auto;

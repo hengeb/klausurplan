@@ -62,6 +62,45 @@ const VIEWS = {
 
 window.addEventListener('hashchange', render);
 
+/**
+ * Hinweisbalken für Admins: ausstehende Datenbank-Migrationen (nach einem Update der Dateien) mit Button zum Einspielen.
+ * Läuft einmal je Seitenaufruf.
+ */
+async function pruefeDatenbankUpdate() {
+    if (!hatRolle('admin')) return;
+    let ausstehend;
+    try {
+        ausstehend = (await apiFetch('/admin/migrationen')).ausstehend;
+    } catch {
+        return; // kein Hinweis ist besser als ein Fehler beim Seitenaufbau
+    }
+    if (!ausstehend.length) return;
+
+    const balken = document.createElement('div');
+    balken.className = 'db-update-balken';
+    balken.innerHTML = `
+        <span><strong>Datenbank-Update nötig:</strong> ${ausstehend.map(escHtml).join(', ')}</span>
+        <button type="button" class="btn btn-klein" id="db-update-btn">Jetzt aktualisieren</button>
+        <span id="db-update-meldung"></span>`;
+    document.getElementById('app').before(balken);
+
+    balken.querySelector('#db-update-btn').addEventListener('click', async e => {
+        const btn = e.currentTarget;
+        const meldung = balken.querySelector('#db-update-meldung');
+        btn.disabled = true;
+        meldung.textContent = '';
+        try {
+            await apiFetch('/admin/migrationen', { method: 'POST' });
+            balken.remove();
+            render();
+        } catch (err) {
+            meldung.textContent = err.message;
+            meldung.className = 'fehler';
+            btn.disabled = false;
+        }
+    });
+}
+
 function render() {
     const app = document.getElementById('app');
 
@@ -3522,3 +3561,4 @@ async function ladeBenutzerAbschnitt(el, { stille = false } = {}) {
 // ---------------------------------------------------------------------------
 
 render();
+pruefeDatenbankUpdate();

@@ -6,6 +6,7 @@ namespace Klausurplan\Api;
 
 use Klausurplan\Auth\MoodleApi;
 use Klausurplan\Models\Database;
+use Klausurplan\Models\Migrationen;
 use RuntimeException;
 
 class AdminApi
@@ -83,6 +84,32 @@ class AdminApi
     {
         $api = new MoodleApi();
         return $api->sync();
+    }
+
+    // ------------------------------------------------------------------
+    // Datenbank-Updates
+    // ------------------------------------------------------------------
+
+    /** @return array{ausstehend: list<string>} noch nicht eingespielte Migrationen */
+    public static function getMigrationen(): array
+    {
+        return ['ausstehend' => (new Migrationen(Database::getInstance()))->ausstehend()];
+    }
+
+    /**
+     * Spielt alle ausstehenden Migrationen ein.
+     *
+     * @return array{angewendet: list<string>}
+     */
+    public static function runMigrationen(): array
+    {
+        try {
+            return ['angewendet' => (new Migrationen(Database::getInstance()))->anwenden()];
+        } catch (RuntimeException $e) {
+            http_response_code(500);
+            error_log($e->getMessage());
+            throw $e; // Meldung nennt nur die Migration und den SQL-Fehler – für Admins gedacht
+        }
     }
 
     // ------------------------------------------------------------------
