@@ -1475,7 +1475,7 @@ async function zeigeKursTeilnehmerDialog(kursId, kursName) {
     const overlay = document.createElement('div');
     overlay.className = 'dialog-overlay';
     overlay.innerHTML = `
-        <div class="dialog" style="max-width:560px">
+        <div class="dialog dialog-teilnehmer">
             <h3>Teilnehmende</h3>
             <p class="dialog-kursname">${escHtml(kursName)}</p>
             <div id="tn-inhalt"><p class="lade-text">Wird geladen…</p></div>

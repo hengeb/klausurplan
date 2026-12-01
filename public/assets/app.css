@@ -583,6 +583,22 @@ main {
     box-shadow: 0 8px 32px rgba(0,0,0,.18);
 }
 
+/* Sicherheitsnetz: Das Tool läuft in einem Moodle-iframe, dessen Höhe klein sein kann –
+   zu hohe Dialoge scrollen, statt oben/unten abgeschnitten zu werden */
+.dialog { max-height: calc(100vh - 2rem); overflow-y: auto; box-sizing: border-box; }
+
+/* Teilnehmenden-Dialog: nur die Liste scrollt, Hinzufügen-Zeile und Schließen bleiben sichtbar */
+.dialog-teilnehmer {
+    width: 92vw;
+    max-width: 560px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+.dialog-teilnehmer #tn-inhalt { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.dialog-teilnehmer #tn-inhalt .tabelle-wrapper { overflow-x: auto; }
+.dialog-teilnehmer thead th { position: sticky; top: 0; background: #f5f7fa; z-index: 1; }
+
 .dialog h3 { margin: 0 0 0.25rem; }
 
 .dialog-kursname { color: #555; font-size: 0.875rem; margin: 0 0 1rem; }
