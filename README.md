@@ -152,9 +152,12 @@ anklicken – die Mail sollte ankommen. Fehler des Cronjobs stehen in dessen Aus
 2. **Hochladen:** `public/` und `src/` ersetzen (am besten vorher die alten Dateien dort löschen, damit keine
    veralteten Klassen bleiben). `vendor/` nur hochladen, wenn sich `composer.lock` geändert hat.
    **`.env` und `private.key` nicht überschreiben.**
-3. **Datenbank-Migrationen einspielen:** in phpMyAdmin (*Importieren*) alle Dateien aus `migrations/` einspielen,
-   die deine Installation noch nicht kennt – **in aufsteigender Reihenfolge**. `001_schema.sql` wird bei einem
-   Update *nicht* erneut eingespielt.
+3. **Datenbank-Migrationen einspielen:** am einfachsten über den Setup-Assistenten: `SETUP_TOKEN` in der `.env`
+   setzen, `/setup.php?token=…` öffnen und im Block **„Datenbank aktualisieren“** auf den Button klicken. Er spielt
+   alle noch fehlenden Migrationen ab `002` in der richtigen Reihenfolge ein (gemerkt in der Tabelle
+   `schema_migrationen`); danach `SETUP_TOKEN` wieder entfernen.
+   Alternativ in phpMyAdmin (*Importieren*) alle Dateien aus `migrations/` einspielen, die deine Installation noch
+   nicht kennt – **in aufsteigender Reihenfolge**. `001_schema.sql` wird bei einem Update *nicht* erneut eingespielt.
 
    | Datei | Inhalt | Hinweis |
    |---|---|---|

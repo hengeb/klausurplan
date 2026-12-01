@@ -150,6 +150,64 @@ final class SchemaMigrationTest extends IntegrationTestCase
         $this->assertContains('lehrer_manuell', $this->spalten('kurse'));
     }
 
+    // ------------------------------------------------------------------ Migrations-Runner (Setup-Seite)
+
+    public function testRunnerSpieltAusstehendeDeltasEinOhneBereitsErledigtes(): void
+    {
+        // Stand vor 007 und vor 002: Spalte lehrer_manuell fehlt, „raum“ ist noch da
+        $this->db->exec('DROP TABLE IF EXISTS schema_migrationen');
+        $this->db->exec('ALTER TABLE kurse DROP COLUMN lehrer_manuell');
+        $this->db->exec('ALTER TABLE klausuren ADD COLUMN raum VARCHAR(50)');
+        $this->db->exec('ALTER TABLE nachschreibtermine ADD COLUMN raum VARCHAR(50)');
+        $runner = new \Klausurplan\Models\Migrationen($this->db);
+
+        $this->assertSame(['002_remove_raum.sql', '003_zuordnungen_extern.sql'], array_slice($runner->ausstehend(), 0, 2));
+
+        $angewendet = $runner->anwenden();
+
+        $this->assertContains('007_kurs_lehrer_manuell.sql', $angewendet);
+        $this->assertContains('lehrer_manuell', $this->spalten('kurse'));
+        $this->assertNotContains('raum', $this->spalten('klausuren'));
+        $this->assertNotContains('raum', $this->spalten('nachschreibtermine'));
+        $this->assertSame([], $runner->ausstehend());
+        $this->assertSame([], $runner->anwenden(), 'zweiter Lauf tut nichts');
+    }
+
+    public function testRunnerUeberspringtEinmaligeMigrationOhneArbeit(): void
+    {
+        // Frische Installation: „raum“ existiert nicht → 002 darf nicht fehlschlagen
+        $this->db->exec('DROP TABLE IF EXISTS schema_migrationen');
+
+        $angewendet = (new \Klausurplan\Models\Migrationen($this->db))->anwenden();
+
+        $this->assertContains('002_remove_raum.sql', $angewendet);
+        $this->assertContains('lehrer_manuell', $this->spalten('kurse'));
+    }
+
+    public function testRunnerBrichtBeiFehlerAbUndMerktSichDieFehlerhafteNicht(): void
+    {
+        $dir = sys_get_temp_dir() . '/migr_' . bin2hex(random_bytes(4));
+        mkdir($dir);
+        file_put_contents("$dir/002_ok.sql", "-- ok\nDO 0;\n");
+        file_put_contents("$dir/003_kaputt.sql", "SELECT * FROM gibt_es_nicht;\n");
+        file_put_contents("$dir/004_spaeter.sql", "DO 0;\n");
+        $this->db->exec('DROP TABLE IF EXISTS schema_migrationen');
+        $runner = new \Klausurplan\Models\Migrationen($this->db, $dir);
+
+        try {
+            $runner->anwenden();
+            $this->fail('Fehler erwartet');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('003_kaputt.sql fehlgeschlagen', $e->getMessage());
+        } finally {
+            $uebrig = $runner->ausstehend();
+            array_map('unlink', glob("$dir/*") ?: []);
+            rmdir($dir);
+        }
+
+        $this->assertSame(['003_kaputt.sql', '004_spaeter.sql'], $uebrig);
+    }
+
     // ------------------------------------------------------------------ Migration 006: Moodle-Sync-Status
 
     public function testMigration006IstMehrfachAusfuehrbar(): void
