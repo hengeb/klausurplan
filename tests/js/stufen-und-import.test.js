@@ -139,3 +139,32 @@ test('Navigation zeigt je Rolle die passenden Bereiche', async () => {
     assert.doesNotMatch(lehrkraft.d.querySelector('#nav').textContent, /Zuordnungen|Administration|Import/);
     assert.match(lehrkraft.d.querySelector('#nav').textContent, /Klausuren/);
 });
+
+test('Kursliste: Lehrkraft eines Kurses ändern (auch „keine“) und Liste neu laden', async () => {
+    let kurse = [{ id: 11, anzeigename: 'Q2 Mathe LK 1', kursart: 'LK', lehrer_kuerzel: 'SZ', lehrer_id: 3, lehrer_nachname: 'Zeller', lehrer_vorname: 'Sabine', lehrer_extern: 0, lehrer_manuell: 0, schueler_gesamt: 0, schueler_zugeordnet: 0 }];
+    const fx = {
+        'GET /stufenleitung/halbjahre': [{ id: 1, stufe: 'Q2', schuljahr: '2026/2027', abschnitt: 1, kurs_anzahl: 1, ist_eigene_stufe: 1, stufenleitungen: 'A' }],
+        'GET /stufenleitung/halbjahre/1/kurse': () => kurse,
+        'GET /stufenleitung/lehrkraefte': [{ id: 3, vorname: 'Sabine', nachname: 'Zeller', kuerzel: 'SZ', extern: 0 }],
+        'PUT /stufenleitung/kurse/11/lehrkraft': () => {
+            kurse = [{ ...kurse[0], lehrer_id: null, lehrer_manuell: 1 }];
+            return { ok: true };
+        },
+    };
+    const { d, calls } = await starte('halbjahre', ['admin'], fx, { warteMs: 60 });
+
+    d.querySelector('.btn-kurs-laden').click();
+    await warten();
+    d.querySelector('.btn-kurs-lehrkraft').click();
+    await warten();
+
+    const sel = d.querySelector('#dlg-lehrkraft');
+    assert.equal(sel.value, 'auto');
+    sel.value = 'keine';
+    d.querySelector('#dlg-speichern').click();
+    await warten();
+
+    assert.ok(calls.includes('PUT /stufenleitung/kurse/11/lehrkraft {"modus":"keine"}'), calls.join('\n'));
+    assert.equal(d.querySelector('#dlg-lehrkraft'), null, 'Dialog geschlossen');
+    assert.match(d.querySelector('.kurs-tabelle').textContent, /\(manuell\)/, 'Liste neu geladen');
+});

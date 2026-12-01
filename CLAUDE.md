@@ -39,7 +39,7 @@ DSGVO-konform (kein CDN, keine Analytics). Installation/Update für Menschen: [R
   nie lesen, ausgeben oder in Tests verwenden.**
 - **Neuer/geänderter Code bekommt Tests.** Unit-Tests prüfen Logik und *welche* Statements gesendet werden;
   ob das SQL stimmt, prüfen nur die Integrationstests → SQL-Änderungen immer dort absichern.
-- Stand: 366 PHP-Unit-, 100 Integrations-, 53 JS-Tests. Zeilenabdeckung von `src/`: Unit allein ≈ 99,0 %, Unit + Integration
+- Stand: 366 PHP-Unit-, 100 Integrations-, 54 JS-Tests. Zeilenabdeckung von `src/`: Unit allein ≈ 99,0 %, Unit + Integration
   ≈ 99,85 % (offen nur `exit`, private Konstruktoren). Nicht abgedeckt: `public/*.php`-Einstiegsskripte, `setup.php`, `bin/`.
 - Test-Nahtstellen im Produktivcode (nicht entfernen): `Support\Prozess::beenden()` statt `exit`,
   `Database::setInstance()`, `Router::jsonBody($roh)`, `MoodleApi::alleNutzer()/get()` (protected).
@@ -149,7 +149,7 @@ Lehrkräfte über `benutzer.kuerzel`, Moodle-Konten vor externen). Manuelle Zuor
 Kurse** und überleben das Löschen von Kursen/Halbjahren. `benutzer_id = NULL` = „bewusst aufgehoben“ → kein
 Auto-Matching mehr. Alles (auch Automatisches) ist im UI änder- und aufhebbar.
 **Ausnahme je Kurs** (`kurse.lehrer_manuell`, Migration 007; z.B. gleiches Kürzel an einer Kooperationsschule): im
-Dialog „Klausur bearbeiten“ wählbar – „Automatisch“, „Keine Lehrkraft“ (`lehrer_id` NULL) oder eine bestimmte Lehrkraft
+Dialog „Klausur bearbeiten“ und in der Kursliste („Halbjahre & Kurse“, ✏️ bei der Lehrkraft) wählbar – „Automatisch“, „Keine Lehrkraft“ (`lehrer_id` NULL) oder eine bestimmte Lehrkraft
 (`PUT /api/stufenleitung/kurse/{id}/lehrkraft`, `modus` auto|keine|konto). Bei `lehrer_manuell = 1` fassen Import
 (`ordneLehrerZu`) und Kürzel-Zuordnung (`speichereLehrerZuordnung`) `lehrer_id` nicht an; solche Kurse erscheinen nicht
 in den Zuordnungs-Listen der Kürzel.

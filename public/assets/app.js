@@ -1149,8 +1149,8 @@ async function viewHalbjahre(el) {
             btn.disabled = true;
             btn.textContent = 'Wird geladen…';
             try {
-                const kurse = await apiFetch(`/stufenleitung/halbjahre/${hjId}/kurse`);
-                ziel.innerHTML = renderKursTabelle(kurse);
+                let kurseListe = await apiFetch(`/stufenleitung/halbjahre/${hjId}/kurse`);
+                ziel.innerHTML = renderKursTabelle(kurseListe);
                 ziel.classList.remove('versteckt');
                 btn.remove();
 
@@ -1159,6 +1159,18 @@ async function viewHalbjahre(el) {
                     const tnBtn = ev.target.closest('.btn-kurs-teilnehmer');
                     if (tnBtn) {
                         zeigeKursTeilnehmerDialog(parseInt(tnBtn.dataset.kursId), tnBtn.dataset.kursName);
+                        return;
+                    }
+
+                    const lkBtn = ev.target.closest('.btn-kurs-lehrkraft');
+                    if (lkBtn) {
+                        const kurs = kurseListe.find(x => x.id === parseInt(lkBtn.dataset.kursId));
+                        if (kurs) {
+                            zeigeKursLehrkraftDialog(kurs, async () => {
+                                kurseListe = await apiFetch(`/stufenleitung/halbjahre/${hjId}/kurse`);
+                                ziel.innerHTML = renderKursTabelle(kurseListe);
+                            });
+                        }
                         return;
                     }
 
@@ -1437,11 +1449,16 @@ function renderKursZeile(k) {
                        title="Kurs löschen">🗑️</button></td>`
         : '';
 
+    const lehrkraftBtn = hatRolle('admin', 'stufenleitung')
+        ? ` <button class="btn-icon btn-kurs-lehrkraft" data-kurs-id="${k.id}" title="Lehrkraft dieses Kurses ändern">✏️</button>`
+        : '';
+    const manuell = k.lehrer_manuell == 1 ? ' <small title="Für diesen Kurs manuell festgelegt">(manuell)</small>' : '';
+
     return `
     <tr data-kurs-id="${k.id}">
         <td>${escHtml(k.anzeigename)}</td>
         <td>${escHtml(k.kursart)}</td>
-        <td>${lehrkraft}</td>
+        <td>${lehrkraft}${manuell}${lehrkraftBtn}</td>
         <td><button class="link-btn btn-kurs-teilnehmer"
                     data-kurs-id="${k.id}" data-kurs-name="${escHtml(k.anzeigename)}"
                     title="Teilnehmendenliste öffnen">
@@ -1954,6 +1971,74 @@ function renderKlausurZeile(k) {
         </tr>`;
 }
 
+/**
+ * Füllt das Auswahlfeld „Lehrkraft des Kurses“ (auto = nach Kürzel, keine = bewusst keine, sonst Lehrkraft-ID).
+ * @returns {string} der Startwert, an dem sich später erkennen lässt, ob etwas geändert wurde
+ */
+function fuelleLehrkraftAuswahl(select, lehrerId, lehrerManuell) {
+    const start = lehrerManuell == 1 ? (lehrerId ? String(lehrerId) : 'keine') : 'auto';
+    apiFetch('/stufenleitung/lehrkraefte').then(lehrkraefte => {
+        select.innerHTML =
+            '<option value="auto">Automatisch (nach Kürzel)</option>' +
+            '<option value="keine">Keine Lehrkraft</option>' +
+            lehrkraefte.map(l => `<option value="${l.id}">${nameKommaFormat(l.nachname, l.vorname)}${l.kuerzel ? ` (${escHtml(l.kuerzel)})` : ''}${l.extern == 1 ? ' – extern' : ''}</option>`).join('');
+        select.value = start;
+        select.disabled = false;
+    }).catch(() => { select.innerHTML = '<option>Nicht verfügbar</option>'; });
+    return start;
+}
+
+function speichereKursLehrkraft(kursId, wahl) {
+    return apiFetch(`/stufenleitung/kurse/${kursId}/lehrkraft`, {
+        method: 'PUT',
+        body: JSON.stringify(wahl === 'auto' || wahl === 'keine'
+            ? { modus: wahl }
+            : { modus: 'konto', lehrer_id: parseInt(wahl) }),
+    });
+}
+
+/** Kleiner Dialog „Lehrkraft des Kurses“ (aus der Kursliste). */
+function zeigeKursLehrkraftDialog(kurs, nachSpeichern) {
+    const overlay = document.createElement('div');
+    overlay.className = 'dialog-overlay';
+    overlay.innerHTML = `
+        <div class="dialog">
+            <h3>Lehrkraft des Kurses</h3>
+            <p class="dialog-kursname">${escHtml(kurs.anzeigename)}${kurs.lehrer_kuerzel ? ` <small>(Kürzel ${escHtml(kurs.lehrer_kuerzel)})</small>` : ''}</p>
+            <div class="formular-gruppe">
+                <select id="dlg-lehrkraft" disabled><option>Wird geladen…</option></select>
+            </div>
+            <div class="dialog-aktionen">
+                <button class="btn" id="dlg-speichern">Speichern</button>
+                <button class="btn btn-sekundaer" id="dlg-abbrechen">Abbrechen</button>
+            </div>
+            <p id="dlg-fehler" class="fehler" style="display:none"></p>
+        </div>`;
+    document.body.appendChild(overlay);
+    schliessbar(overlay);
+    overlay.querySelector('#dlg-abbrechen').addEventListener('click', () => overlay.remove());
+
+    const select = overlay.querySelector('#dlg-lehrkraft');
+    const start  = fuelleLehrkraftAuswahl(select, kurs.lehrer_id, kurs.lehrer_manuell);
+
+    overlay.querySelector('#dlg-speichern').addEventListener('click', async e => {
+        const btn = e.currentTarget;
+        const fehlerEl = overlay.querySelector('#dlg-fehler');
+        if (select.disabled || select.value === start) { overlay.remove(); return; }
+        btn.disabled = true;
+        fehlerEl.style.display = 'none';
+        try {
+            await speichereKursLehrkraft(kurs.id, select.value);
+            overlay.remove();
+            nachSpeichern();
+        } catch (err) {
+            fehlerEl.textContent = err.message;
+            fehlerEl.style.display = '';
+            btn.disabled = false;
+        }
+    });
+}
+
 function zeigeKlausurBearbeitenDialog(k, nachSpeichern) {
     const overlay = document.createElement('div');
     overlay.className = 'dialog-overlay';
@@ -1976,8 +2061,6 @@ function zeigeKlausurBearbeitenDialog(k, nachSpeichern) {
             <div class="formular-gruppe">
                 <label for="dlg-lehrkraft">Lehrkraft des Kurses</label>
                 <select id="dlg-lehrkraft" disabled><option>Wird geladen…</option></select>
-                <small class="hinweis">Gilt nur für diesen Kurs (alle seine Klausuren). Nützlich, wenn ein Kürzel mehrfach vorkommt
-                    – z.B. an einer Kooperationsschule – oder die Lehrkraft nicht im System ist.</small>
             </div>
             <div class="dialog-aktionen">
                 <button class="btn" id="dlg-speichern">Speichern</button>
@@ -1991,17 +2074,9 @@ function zeigeKlausurBearbeitenDialog(k, nachSpeichern) {
     overlay.querySelector('#dlg-abbrechen').addEventListener('click', () => overlay.remove());
     schliessbar(overlay);
 
-    // Lehrkraft-Auswahl: „auto“ = nach Kürzel, „keine“ = bewusst keine, sonst die ID der Lehrkraft
+    // Lehrkraft-Auswahl (Startwert merken, um Änderungen zu erkennen)
     const lkSelect = overlay.querySelector('#dlg-lehrkraft');
-    const lkStart  = k.lehrer_manuell == 1 ? (k.lehrer_id ? String(k.lehrer_id) : 'keine') : 'auto';
-    apiFetch('/stufenleitung/lehrkraefte').then(lehrkraefte => {
-        lkSelect.innerHTML =
-            '<option value="auto">Automatisch (nach Kürzel)</option>' +
-            '<option value="keine">Keine Lehrkraft</option>' +
-            lehrkraefte.map(l => `<option value="${l.id}">${nameKommaFormat(l.nachname, l.vorname)}${l.kuerzel ? ` (${escHtml(l.kuerzel)})` : ''}${l.extern == 1 ? ' – extern' : ''}</option>`).join('');
-        lkSelect.value = lkStart;
-        lkSelect.disabled = false;
-    }).catch(() => { lkSelect.innerHTML = '<option>Nicht verfügbar</option>'; });
+    const lkStart  = fuelleLehrkraftAuswahl(lkSelect, k.lehrer_id, k.lehrer_manuell);
 
     overlay.querySelector('#dlg-speichern').addEventListener('click', async () => {
         const btn = overlay.querySelector('#dlg-speichern');
@@ -2012,13 +2087,7 @@ function zeigeKlausurBearbeitenDialog(k, nachSpeichern) {
         try {
             // Lehrkraft nur ändern, wenn die Auswahl geladen und verändert wurde
             if (!lkSelect.disabled && lkSelect.value !== lkStart) {
-                const wahl = lkSelect.value;
-                await apiFetch(`/stufenleitung/kurse/${k.kurs_id}/lehrkraft`, {
-                    method: 'PUT',
-                    body: JSON.stringify(wahl === 'auto' || wahl === 'keine'
-                        ? { modus: wahl }
-                        : { modus: 'konto', lehrer_id: parseInt(wahl) }),
-                });
+                await speichereKursLehrkraft(k.kurs_id, lkSelect.value);
             }
             await apiFetch(`/klausuren/${k.id}`, {
                 method: 'PUT',
