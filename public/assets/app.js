@@ -2552,6 +2552,10 @@ function renderNachschreibtermineList(el, termine) {
         const datum   = t.termin_datum   ? formatDatum(t.termin_datum)        : '–';
         const uhrzeit = t.termin_uhrzeit ? t.termin_uhrzeit.substring(0, 5)   : '–';
 
+        const anzahl = zaehleNachschreiber(t.klausuren);
+        const anzahlHtml = `<span class="nt-anzahl${anzahl === 0 ? ' nt-anzahl-leer' : ''}">${
+            anzahl === 0 ? 'Keine Nachschreiber*innen' : `${anzahl} Nachschreiber*in${anzahl === 1 ? '' : 'nen'}`}</span>`;
+
         const klausurenHtml = t.klausuren.length > 0
             ? t.klausuren.map(k => renderNachschreibKlausurBlock(k)).join('')
             : '<span class="hinweis">Keine Klausuren verknüpft</span>';
@@ -2559,7 +2563,7 @@ function renderNachschreibtermineList(el, termine) {
         return `
         <div class="karte nt-karte" data-id="${t.id}">
             <div class="nt-kopf">
-                <span class="nt-datum">${datum}, ${uhrzeit} Uhr</span>
+                <span class="nt-datum">${datum}, ${uhrzeit} Uhr ${anzahlHtml}</span>
                 <div class="nt-aktionen">
                     ${hatRolle('admin', 'stufenleitung', 'lehrkraft') ? `
                     <button class="btn btn-klein btn-sekundaer btn-nt-anwesenheit" data-id="${t.id}">Anwesenheit</button>` : ''}
@@ -2572,7 +2576,6 @@ function renderNachschreibtermineList(el, termine) {
             ${t.bemerkung ? `<p class="nt-bemerkung">${escHtml(t.bemerkung)}</p>` : ''}
             <div class="nt-klausuren">${klausurenHtml}</div>
             <div class="nt-edit-bereich-bearbeiten versteckt"></div>
-            <div class="nt-edit-bereich-klausuren versteckt"></div>
         </div>`;
     }).join('');
 
@@ -2582,8 +2585,6 @@ function renderNachschreibtermineList(el, termine) {
             const id      = parseInt(btn.dataset.id);
             const karte   = el.querySelector(`.nt-karte[data-id="${id}"]`);
             const bereich = karte.querySelector('.nt-edit-bereich-bearbeiten');
-            const anderer = karte.querySelector('.nt-edit-bereich-klausuren');
-            anderer.classList.add('versteckt');
             bereich.classList.toggle('versteckt');
             if (!bereich.classList.contains('versteckt')) {
                 bereich.innerHTML = '';
@@ -2596,28 +2597,12 @@ function renderNachschreibtermineList(el, termine) {
         });
     });
 
-    // Klausuren verknüpfen (eigener Bereich)
+    // Klausuren verknüpfen (Dialog)
     el.querySelectorAll('.btn-nt-klausuren').forEach(btn => {
-        btn.addEventListener('click', async () => {
-            const id      = parseInt(btn.dataset.id);
-            const karte   = el.querySelector(`.nt-karte[data-id="${id}"]`);
-            const bereich = karte.querySelector('.nt-edit-bereich-klausuren');
-            const anderer = karte.querySelector('.nt-edit-bereich-bearbeiten');
-            anderer.classList.add('versteckt');
-            bereich.classList.toggle('versteckt');
-            if (!bereich.classList.contains('versteckt')) {
-                bereich.innerHTML = '<p class="lade-text">Klausuren werden geladen…</p>';
-                try {
-                    const alleKlausuren = await apiFetch('/klausuren?nachschreiber=1');
-                    const t = termine.find(x => x.id === id);
-                    renderKlausurVerknuepfung(bereich, id, alleKlausuren, t.klausuren, () => {
-                        bereich.classList.add('versteckt');
-                        ladeNachschreibtermine(el);
-                    });
-                } catch (err) {
-                    bereich.innerHTML = `<p class="fehler">${err.message}</p>`;
-                }
-            }
+        btn.addEventListener('click', () => {
+            const id = parseInt(btn.dataset.id);
+            const t  = termine.find(x => x.id === id);
+            if (t) zeigeKlausurVerknuepfungDialog(t, () => ladeNachschreibtermine(el));
         });
     });
 
@@ -2656,6 +2641,16 @@ function renderNachschreibtermineList(el, termine) {
             if (k) zeigeAnwesenheitDialog(k, () => ladeNachschreibtermine(el));
         });
     });
+}
+
+/** Eindeutiger Schlüssel pro Nachschreiber*in (bevorzugt benutzer_id, sonst name_roh). */
+function nsKey(ns) {
+    return ns.benutzer_id ? `b_${ns.benutzer_id}` : `r_${ns.name_roh}`;
+}
+
+/** Anzahl verschiedener Nachschreiber*innen über mehrere Klausuren (Personen in mehreren Klausuren zählen einmal). */
+function zaehleNachschreiber(klausuren) {
+    return new Set(klausuren.flatMap(k => (k.nachschreiber ?? []).map(nsKey))).size;
 }
 
 /** Gibt ein Badge für den Entschuldigungsstatus zurück. */
@@ -2739,14 +2734,37 @@ function renderNachschreibterminFormular(el, vorhandener, nachSpeichern) {
     });
 }
 
-function renderKlausurVerknuepfung(el, ntId, alleKlausuren, bereitsVerknuepft, nachSpeichern) {
+/** Dialog „Klausuren verknüpfen“ für einen Nachschreibtermin. */
+async function zeigeKlausurVerknuepfungDialog(termin, nachSpeichern) {
+    const datum = termin.termin_datum ? formatDatum(termin.termin_datum) : 'ohne Datum';
+    const overlay = document.createElement('div');
+    overlay.className = 'dialog-overlay';
+    overlay.innerHTML = `
+        <div class="dialog dialog-verknuepfung">
+            <h3>Klausuren verknüpfen</h3>
+            <p class="dialog-kursname">Nachschreibtermin ${escHtml(datum)}${termin.termin_uhrzeit ? `, ${escHtml(termin.termin_uhrzeit.substring(0, 5))} Uhr` : ''}</p>
+            <div class="vk-container"><p class="lade-text">Klausuren werden geladen…</p></div>
+        </div>`;
+    document.body.appendChild(overlay);
+    schliessbar(overlay);
+
+    const container = overlay.querySelector('.vk-container');
+    try {
+        const alleKlausuren = await apiFetch('/klausuren?nachschreiber=1');
+        renderKlausurVerknuepfung(container, termin.id, alleKlausuren, termin.klausuren, () => {
+            overlay.remove();
+            nachSpeichern();
+        }, () => overlay.remove());
+    } catch (err) {
+        container.innerHTML = `<p class="fehler">${escHtml(err.message)}</p>
+            <div class="dialog-aktionen"><button class="btn btn-sekundaer" id="vk-zu">Schließen</button></div>`;
+        container.querySelector('#vk-zu').addEventListener('click', () => overlay.remove());
+    }
+}
+
+function renderKlausurVerknuepfung(el, ntId, alleKlausuren, bereitsVerknuepft, nachSpeichern, nachAbbrechen = nachSpeichern) {
     const bereitsIds  = new Set(bereitsVerknuepft.map(k => k.id));
     const ausgewaehlt = new Set(bereitsIds);
-
-    // Eindeutiger Schlüssel pro Person (bevorzugt benutzer_id, sonst name_roh)
-    function nsKey(ns) {
-        return ns.benutzer_id ? `b_${ns.benutzer_id}` : `r_${ns.name_roh}`;
-    }
 
     // Berechnet Konflikte: Schlüssel aller Nachschreiber*innen, die in >1 gewählter Klausur fehlten
     function berechneKonflikte() {
@@ -2850,7 +2868,7 @@ function renderKlausurVerknuepfung(el, ntId, alleKlausuren, bereitsVerknuepft, n
         });
     });
 
-    el.querySelector('.nt-kl-abbrechen').addEventListener('click', () => nachSpeichern());
+    el.querySelector('.nt-kl-abbrechen').addEventListener('click', () => nachAbbrechen());
 
     el.querySelector('.nt-kl-speichern').addEventListener('click', async () => {
         const btn     = el.querySelector('.nt-kl-speichern');

@@ -592,7 +592,19 @@ main {
 
 .nt-datum { font-weight: 600; font-size: 0.9375rem; }
 
-.nt-aktionen { display: flex; gap: 0.4rem; flex-shrink: 0; }
+.nt-aktionen { display: flex; gap: 0.4rem; flex-shrink: 0; flex-wrap: wrap; }
+
+.nt-anzahl {
+    display: inline-block;
+    margin-left: 0.5rem;
+    padding: 0.05rem 0.5rem;
+    border-radius: 10px;
+    background: #e8f0f8;
+    color: #1a3a5c;
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+.nt-anzahl-leer { background: #f0f0f0; color: #777; font-weight: 400; }
 
 .nt-bemerkung { color: #555; font-size: 0.875rem; margin: 0.4rem 0 0; }
 
@@ -672,6 +684,25 @@ main {
 .vk-liste {
     max-height: 380px;
 }
+
+/* Dialog „Klausuren verknüpfen“: Zusammenfassung oben, Liste scrollt, Buttons bleiben sichtbar */
+.dialog-verknuepfung {
+    width: 92vw;
+    max-width: 800px;
+    max-height: 90vh;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+}
+.dialog-verknuepfung .vk-container,
+.dialog-verknuepfung .nt-formular {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+.dialog-verknuepfung .nt-formular { margin-top: 0; padding-top: 0; border-top: 0; }
+.dialog-verknuepfung .vk-liste { flex: 1 1 auto; max-height: none; min-height: 0; }
 
 /* Höhere Spezifität als .check-zeile, damit align-items sicher überschrieben wird */
 .vk-liste .check-zeile {
@@ -1039,7 +1070,8 @@ main {
         padding: 1rem 0.85rem;
         box-sizing: border-box;
     }
-    .dialog-anwesenheit {
+    .dialog-anwesenheit,
+    .dialog-verknuepfung {
         min-width: 0;
         width: calc(100vw - 1rem);
         max-height: calc(100dvh - 1rem);
@@ -1050,7 +1082,8 @@ main {
     /* Anwesenheit: je Person eine Kachel mit großen Status-Buttons */
     /* #aw-inhalt liegt zwischen Dialog und Tabelle und muss die Flex-Kette fortsetzen,
        sonst läuft die Liste über den weißen Dialog hinaus */
-    .dialog-anwesenheit { overflow: hidden; }
+    .dialog-anwesenheit,
+    .dialog-verknuepfung { overflow: hidden; }
     .dialog-anwesenheit #aw-inhalt { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
     .aw-tabelle-wrapper { max-height: none; flex: 1 1 auto; min-height: 0; overflow-y: auto; border: 0; }
     .aw-tabelle thead { display: none; }

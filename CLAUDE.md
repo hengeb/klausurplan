@@ -39,7 +39,7 @@ DSGVO-konform (kein CDN, keine Analytics). Installation/Update für Menschen: [R
   nie lesen, ausgeben oder in Tests verwenden.**
 - **Neuer/geänderter Code bekommt Tests.** Unit-Tests prüfen Logik und *welche* Statements gesendet werden;
   ob das SQL stimmt, prüfen nur die Integrationstests → SQL-Änderungen immer dort absichern.
-- Stand: 362 PHP-Unit-, 97 Integrations-, 48 JS-Tests. Zeilenabdeckung von `src/`: Unit allein ≈ 99,0 %, Unit + Integration
+- Stand: 362 PHP-Unit-, 97 Integrations-, 50 JS-Tests. Zeilenabdeckung von `src/`: Unit allein ≈ 99,0 %, Unit + Integration
   ≈ 99,85 % (offen nur `exit`, private Konstruktoren). Nicht abgedeckt: `public/*.php`-Einstiegsskripte, `setup.php`, `bin/`.
 - Test-Nahtstellen im Produktivcode (nicht entfernen): `Support\Prozess::beenden()` statt `exit`,
   `Database::setInstance()`, `Router::jsonBody($roh)`, `MoodleApi::alleNutzer()/get()` (protected).
@@ -172,6 +172,8 @@ Anwesenheitsspalte der Übersicht (`renderAnwesenheitStatus(k)`, API liefert `an
 Nachschreibterminen sind die Kurs-Tags für Admin/Stufenleitung Buttons, die denselben Anwesenheitsdialog der
 ursprünglichen Klausur öffnen (`zeigeAnwesenheitDialog(k, nachSpeichern)`; die API liefert dafür je Klausur
 `termin_datum` der Originalklausur); nach dem Speichern wird die Liste neu geladen.
+Jeder Nachschreibtermin zeigt die Zahl seiner Nachschreiber*innen (Personen in mehreren Klausuren einmal gezählt, `zaehleNachschreiber`);
+„Klausuren verknüpfen“ ist ein Dialog (`zeigeKlausurVerknuepfungDialog`).
 
 **E-Mail** (`Cron/cron_script.php`, stündlich; `Mail/`): Erstmeldung an die Fachlehrkraft, sobald der
 Klausurtermin (Datum+Uhrzeit; **ohne Uhrzeit gilt 12 Uhr**, ohne Datum nie) vergangen ist; solange danach keine Anwesenheit erfasst ist (egal ob per Mail-Link

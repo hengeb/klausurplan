@@ -376,6 +376,56 @@ test('Nachschreibtermine: Kurs anklicken öffnet den Anwesenheitsdialog, Speiche
     assert.ok(calls.some(c => c === 'GET /nachschreibtermine'), 'Liste neu geladen');
 });
 
+test('Nachschreibtermine: Übersicht zeigt die Zahl der Nachschreiber*innen (Personen mehrfach gezählt: einmal)', async () => {
+    const fx = nachschreibFixtures();
+    const ns = (id, name) => ({ kurs_schueler_id: id, benutzer_id: id, name_roh: name, entschuldigt: null });
+    fx['GET /nachschreibtermine'] = [
+        { id: 7, termin_datum: '2026-11-20', termin_uhrzeit: '14:00:00', bemerkung: null, klausuren: [
+            { id: 1, klausur_nr: 1, kurs_anzeigename: 'A', nachschreiber: [ns(1, 'A|a'), ns(2, 'B|b')] },
+            { id: 2, klausur_nr: 1, kurs_anzeigename: 'B', nachschreiber: [ns(2, 'B|b'), ns(3, 'C|c')] },
+        ] },
+        { id: 8, termin_datum: '2026-11-21', termin_uhrzeit: null, bemerkung: null, klausuren: [] },
+    ];
+    const { d } = await starte('nachschreibtermine', SL, fx, { warteMs: 60 });
+
+    const zahlen = [...d.querySelectorAll('.nt-anzahl')].map(e => e.textContent);
+    assert.deepEqual(zahlen, ['3 Nachschreiber*innen', 'Keine Nachschreiber*innen']);
+});
+
+test('Nachschreibtermine: „Klausuren verknüpfen“ öffnet einen Dialog und speichert daraus', async () => {
+    const fx = nachschreibFixtures();
+    fx['GET /klausuren?nachschreiber=1'] = [
+        { id: 1, klausur_nr: 1, kurs_anzeigename: 'Q2 Sport', termin_datum: '2026-10-01',
+          nachschreiber: [{ kurs_schueler_id: 5, name_roh: 'Muster|Max', entschuldigt: null }] },
+        { id: 3, klausur_nr: 1, kurs_anzeigename: 'Q2 Mathe', nachschreiber: [] },
+    ];
+    fx['POST /nachschreibtermine/7/klausuren'] = { ok: true };
+    const { d, calls } = await starte('nachschreibtermine', SL, fx, { warteMs: 60 });
+
+    d.querySelector('.btn-nt-klausuren').click();
+    await warten();
+    const dialog = d.querySelector('.dialog-verknuepfung');
+    assert.ok(dialog, 'Dialog statt ausgeklapptem Bereich');
+    assert.equal(d.querySelector('.nt-edit-bereich-klausuren'), null);
+    assert.match(dialog.querySelector('.vk-summary').textContent, /1 Nachschreiber\*in\(nen\) ausgewählt/);
+
+    // Abbrechen schließt ohne Speichern
+    dialog.querySelector('.nt-kl-abbrechen').click();
+    assert.equal(d.querySelector('.dialog-verknuepfung'), null);
+
+    d.querySelector('.btn-nt-klausuren').click();
+    await warten();
+    d.querySelector('.vk-liste input[value="3"]').checked = true;
+    ereignis(d.defaultView, d.querySelector('.vk-liste input[value="3"]'), 'change');
+    calls.length = 0;
+    d.querySelector('.nt-kl-speichern').click();
+    await warten();
+
+    assert.ok(calls.includes('POST /nachschreibtermine/7/klausuren {"klausur_ids":[1,3]}'), calls.join('\n'));
+    assert.equal(d.querySelector('.dialog-verknuepfung'), null, 'Dialog geschlossen');
+    assert.ok(calls.includes('GET /nachschreibtermine'), 'Liste neu geladen');
+});
+
 test('Nachschreibtermine: für Lehrkräfte bleibt der Kurs ein reines Etikett', async () => {
     const { d } = await starte('nachschreibtermine', ['lehrkraft'], nachschreibFixtures(), { warteMs: 60 });
 
