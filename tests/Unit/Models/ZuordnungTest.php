@@ -185,5 +185,25 @@ final class ZuordnungTest extends TestCase
 
         $this->assertSame(['SZ', 6, 1], $this->db->aufrufe('/INSERT INTO lehrer_zuordnungen/')[0]['params']);
         $this->assertSame([6, 'SZ'], $this->db->aufrufe('/^UPDATE kurse/')[0]['params']);
+        $this->assertMatchesRegularExpression('/lehrer_manuell = 0/', $this->db->aufrufe('/^UPDATE kurse/')[0]['sql'], 'manuell festgelegte Kurse bleiben unberührt');
+    }
+
+    public function testSetzeKursLehrerManuell(): void
+    {
+        $this->assertSame(6, Zuordnung::setzeKursLehrer($this->db, 4, true, 6));
+        $this->assertNull(Zuordnung::setzeKursLehrer($this->db, 4, true, null));
+
+        $updates = $this->db->aufrufe('/^UPDATE kurse/');
+        $this->assertSame([6, 1, 4], $updates[0]['params']);
+        $this->assertSame([null, 1, 4], $updates[1]['params']);
+    }
+
+    public function testSetzeKursLehrerAutomatischLoestNachKuerzelNeuAuf(): void
+    {
+        $this->db->onScalar('/SELECT lehrer_kuerzel FROM kurse/', 'SZ');
+        $this->db->onRows('/FROM benutzer/', [['id' => 6]]);
+
+        $this->assertSame(6, Zuordnung::setzeKursLehrer($this->db, 4, false, null));
+        $this->assertSame([6, 0, 4], $this->db->aufrufe('/^UPDATE kurse/')[0]['params']);
     }
 }

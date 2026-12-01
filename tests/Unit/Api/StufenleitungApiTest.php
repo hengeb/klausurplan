@@ -800,6 +800,36 @@ final class StufenleitungApiTest extends TestCase
         $this->assertSame([3], $this->db->aufrufe('/^DELETE FROM kurse/')[0]['params']);
     }
 
+    public function testKursLehrkraftErfordertGueltigenModusUndKurs(): void
+    {
+        $this->erwarteFehler(fn () => StufenleitungApi::setKursLehrkraft(3, ['modus' => 'x']), 'Ungültiger Modus', 422);
+        $this->erwarteFehler(fn () => StufenleitungApi::setKursLehrkraft(3, ['modus' => 'keine']), 'nicht gefunden', 404);
+
+        $this->db->onScalar('/SELECT id FROM kurse WHERE id/', 3);
+        $this->erwarteFehler(fn () => StufenleitungApi::setKursLehrkraft(3, ['modus' => 'konto', 'lehrer_id' => 99]), 'Lehrkraft nicht gefunden', 422);
+        $this->assertSame([], $this->db->aufrufe('/^UPDATE kurse/'));
+    }
+
+    public function testKursLehrkraftKeineUndKonto(): void
+    {
+        $this->db->onScalar('/SELECT id FROM kurse WHERE id/', 3);
+
+        $this->assertSame(['ok' => true, 'lehrer_id' => null, 'lehrer_manuell' => true],
+            StufenleitungApi::setKursLehrkraft(3, ['modus' => 'keine']));
+        $this->assertSame([null, 1, 3], $this->db->aufrufe('/^UPDATE kurse/')[0]['params']);
+
+        $this->db->onScalar('/FROM benutzer b\s+JOIN rollen/', 7);
+        $r = StufenleitungApi::setKursLehrkraft(3, ['modus' => 'konto', 'lehrer_id' => 7]);
+        $this->assertSame(7, $r['lehrer_id']);
+        $this->assertSame([7, 1, 3], $this->db->aufrufe('/^UPDATE kurse/')[1]['params']);
+    }
+
+    public function testKursLehrkraftErfordertAdminOderStufenleitung(): void
+    {
+        $this->alsBenutzer(2, ['lehrkraft']);
+        $this->erwarteZugriffVerweigert(fn () => StufenleitungApi::setKursLehrkraft(3, ['modus' => 'auto']));
+    }
+
     public function testHalbjahrLoeschenEntferntLeereStufe(): void
     {
         $this->db->onScalar('/SELECT stufe_id FROM halbjahre WHERE id/', 11);

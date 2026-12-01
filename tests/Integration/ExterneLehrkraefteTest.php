@@ -203,6 +203,47 @@ final class ExterneLehrkraefteTest extends IntegrationTestCase
         $this->assertSame('', $externe[0]['vorname']);
     }
 
+    // ------------------------------------------------------------------ Lehrkraft je Kurs (Kürzel-Kollision)
+
+    public function testLehrkraftEinesKursesAlsAusnahmeVonDerKuerzelZuordnung(): void
+    {
+        $szHier = $this->fx->benutzer('Sabine', 'Zeller (SZ)', ['lehrkraft'], 'SZ', 'sz@example.org');
+        $hj = $this->fx->halbjahr($this->fx->stufe('Q2'));
+        $normal = $this->fx->kurs($hj, 'D_Q2_GK1_SZ', null, 'SZ');
+        $koop   = $this->fx->kurs($hj, 'M_Q2_LK1_SZ', null, 'SZ'); // gleiches Kürzel, Kollege an der Kooperationsschule
+
+        $zuordnen = fn () => \Klausurplan\Models\Zuordnung::ordneLehrerZu($this->db, [$normal, $koop]);
+        $lehrerIds = fn () => array_map(
+            static fn ($z) => $z['lehrer_id'] === null ? null : (int) $z['lehrer_id'],
+            $this->fx->zeilen('SELECT lehrer_id FROM kurse ORDER BY id')
+        );
+
+        $zuordnen();
+        $this->assertSame([$szHier, $szHier], $lehrerIds());
+
+        // Ausnahme: bewusst keine Lehrkraft
+        StufenleitungApi::setKursLehrkraft($koop, ['modus' => 'keine']);
+        $this->assertSame([$szHier, null], $lehrerIds());
+
+        // Import und Kürzel-Zuordnung fassen den Kurs nicht mehr an
+        $zuordnen();
+        StufenleitungApi::postZuordnung(['typ' => 'lehrkraft', 'lehrer_kuerzel' => 'SZ', 'benutzer_id' => $szHier]);
+        $this->assertSame([$szHier, null], $lehrerIds());
+
+        // … und er taucht nicht als „Kürzel ohne Zuordnung“ auf
+        $this->assertSame([], StufenleitungApi::getZuordnungen()['lehrkraefte_kurse']);
+
+        // Ausnahme: eine bestimmte (z.B. externe) Lehrkraft
+        $extern = $this->fx->benutzer('Karl', 'Koop (SZ)', ['lehrkraft'], 'SZK', null);
+        StufenleitungApi::setKursLehrkraft($koop, ['modus' => 'konto', 'lehrer_id' => $extern]);
+        $this->assertSame([$szHier, $extern], $lehrerIds());
+
+        // Zurück zur automatischen Zuordnung
+        StufenleitungApi::setKursLehrkraft($koop, ['modus' => 'auto']);
+        $this->assertSame([$szHier, $szHier], $lehrerIds());
+        $this->assertSame(0, (int) $this->fx->zeilen('SELECT lehrer_manuell FROM kurse WHERE id = ' . $koop)[0]['lehrer_manuell']);
+    }
+
     // ------------------------------------------------------------------ Zwei Kürzel, eine Person
 
     public function testZweiKuerzelDerselbenPersonSindErlaubt(): void

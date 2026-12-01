@@ -78,6 +78,7 @@ class LehrkraftApi
                     s.schuljahr,
                     h.id              AS halbjahr_id,
                     h.abschnitt,
+                    kurs.lehrer_manuell,
                     lb.id             AS lehrer_id,
                     lb.vorname        AS lehrer_vorname,
                     lb.nachname       AS lehrer_nachname,

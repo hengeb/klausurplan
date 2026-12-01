@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS kurse (
     kursart        ENUM('LK','GK') NOT NULL,
     lehrer_kuerzel VARCHAR(20),
     lehrer_id      INT,
+    lehrer_manuell TINYINT(1) NOT NULL DEFAULT 0,
     anzeigename    VARCHAR(150),
     FOREIGN KEY (halbjahr_id) REFERENCES halbjahre(id) ON DELETE CASCADE,
     FOREIGN KEY (lehrer_id)   REFERENCES benutzer(id)  ON DELETE SET NULL,

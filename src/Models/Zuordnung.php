@@ -184,7 +184,7 @@ final class Zuordnung
         $platzhalter = implode(',', array_fill(0, count($kursIds), '?'));
         $stmt = $db->prepare(
             "SELECT id, lehrer_kuerzel FROM kurse
-             WHERE id IN ($platzhalter) AND lehrer_kuerzel IS NOT NULL AND lehrer_id IS NULL"
+             WHERE id IN ($platzhalter) AND lehrer_kuerzel IS NOT NULL AND lehrer_id IS NULL AND lehrer_manuell = 0"
         );
         $stmt->execute($kursIds);
 
@@ -218,8 +218,29 @@ final class Zuordnung
              ON DUPLICATE KEY UPDATE benutzer_id = VALUES(benutzer_id), geaendert_von = VALUES(geaendert_von)'
         )->execute([$kuerzel, $benutzerId, $vonBenutzerId]);
 
-        $stmt = $db->prepare('UPDATE kurse SET lehrer_id = ? WHERE lehrer_kuerzel = ?');
+        $stmt = $db->prepare('UPDATE kurse SET lehrer_id = ? WHERE lehrer_kuerzel = ? AND lehrer_manuell = 0');
         $stmt->execute([$benutzerId, $kuerzel]);
         return $stmt->rowCount();
+    }
+
+    /**
+     * Legt die Lehrkraft eines einzelnen Kurses fest, unabhängig von der Kürzel-Zuordnung.
+     * $manuell = false: zurück zur automatischen Zuordnung (gespeicherte Zuordnung bzw. Matching);
+     * $manuell = true: $lehrerId gilt, null = bewusst keine Lehrkraft.
+     *
+     * @return int|null die neue lehrer_id des Kurses
+     */
+    public static function setzeKursLehrer(PDO $db, int $kursId, bool $manuell, ?int $lehrerId): ?int
+    {
+        if (!$manuell) {
+            $stmt = $db->prepare('SELECT lehrer_kuerzel FROM kurse WHERE id = ?');
+            $stmt->execute([$kursId]);
+            $kuerzel = $stmt->fetchColumn();
+            $lehrerId = is_string($kuerzel) && $kuerzel !== '' ? self::ermittleLehrerId($db, $kuerzel) : null;
+        }
+
+        $db->prepare('UPDATE kurse SET lehrer_id = ?, lehrer_manuell = ? WHERE id = ?')
+           ->execute([$lehrerId, $manuell ? 1 : 0, $kursId]);
+        return $lehrerId;
     }
 }

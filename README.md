@@ -163,6 +163,7 @@ anklicken – die Mail sollte ankommen. Fehler des Cronjobs stehen in dessen Aus
    | `004_verwaiste_stufen.sql` | löscht Stufen ohne Halbjahr (Altlasten in der Stufenauswahl) | mehrfach ausführbar |
    | `005_entferne_stufenleitung_erinnerungen.sql` | entfernt die Übersichtsmail an die Stufenleitung wieder | mehrfach ausführbar |
    | `006_moodle_sync_status.sql` | für den täglich automatischen Moodle-Sync im Cronjob | mehrfach ausführbar |
+   | `007_kurs_lehrer_manuell.sql` | Lehrkraft je Kurs manuell festlegen (Spalte `kurse.lehrer_manuell`) | mehrfach ausführbar |
 
    Jede neue Migration wird hier eingetragen. Notiere dir, welche Nummer bei dir zuletzt eingespielt wurde.
 4. **Prüfen:** Tool aus Moodle öffnen (Browser-Cache mit `Strg+F5` leeren, falls die Seite alt aussieht),

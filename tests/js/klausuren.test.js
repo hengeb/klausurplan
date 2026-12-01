@@ -100,6 +100,42 @@ test('„Nur meine Kurse“ filtert auf die eigenen Klausuren und zeigt eigene N
     assert.deepEqual(calls, []);
 });
 
+test('Klausur bearbeiten: Lehrkraft des Kurses lässt sich festlegen, auch „keine“', async () => {
+    const fx = fixtures();
+    fx['GET /klausuren'] = [klausur(1, { kurs_id: 11 })];
+    fx['GET /stufenleitung/lehrkraefte'] = [{ id: 2, vorname: 'Anna', nachname: 'L', kuerzel: 'AL', extern: 0 }];
+    fx['PUT /stufenleitung/kurse/*'] = { ok: true };
+    const { w, d, calls } = await starte('klausuren', SL, fx, { warteMs: 60 });
+
+    d.querySelector('.btn-klausur-bearbeiten').click();
+    await warten();
+    const sel = d.querySelector('#dlg-lehrkraft');
+    assert.equal(sel.disabled, false);
+    assert.equal(sel.value, 'auto');
+    assert.deepEqual([...sel.options].map(o => o.value), ['auto', 'keine', '2']);
+
+    sel.value = 'keine';
+    d.querySelector('#dlg-speichern').click();
+    await warten();
+    assert.ok(calls.includes('PUT /stufenleitung/kurse/11/lehrkraft {"modus":"keine"}'), calls.join('\n'));
+});
+
+test('Klausur bearbeiten ohne Änderung der Lehrkraft sendet keine Lehrkraft-Anfrage', async () => {
+    const fx = fixtures();
+    fx['GET /klausuren'] = [klausur(1, { kurs_id: 11, lehrer_manuell: 1 })];
+    fx['GET /stufenleitung/lehrkraefte'] = [{ id: 2, vorname: 'Anna', nachname: 'L', kuerzel: 'AL', extern: 0 }];
+    const { d, calls } = await starte('klausuren', SL, fx, { warteMs: 60 });
+    assert.match(d.body.textContent, /\(manuell\)/);
+
+    d.querySelector('.btn-klausur-bearbeiten').click();
+    await warten();
+    assert.equal(d.querySelector('#dlg-lehrkraft').value, '2');
+    d.querySelector('#dlg-speichern').click();
+    await warten();
+
+    assert.equal(calls.filter(c => /lehrkraft/.test(c) && c.startsWith('PUT')).length, 0);
+});
+
 test('Admin ohne Stufenleitung kann ebenfalls auf eigene Kurse filtern', async () => {
     const { w, d } = await starte('klausuren', ['admin'], fixtures(), { warteMs: 60, meId: 99 });
     assert.equal(d.querySelector('#kl-alle-stufen'), null);

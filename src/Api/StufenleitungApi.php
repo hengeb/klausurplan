@@ -243,6 +243,7 @@ class StufenleitungApi
              FROM kurse k
              WHERE k.lehrer_kuerzel IS NOT NULL
                AND k.lehrer_id IS NULL
+               AND k.lehrer_manuell = 0
              GROUP BY k.lehrer_kuerzel
              ORDER BY k.lehrer_kuerzel"
         )->fetchAll();
@@ -267,7 +268,7 @@ class StufenleitungApi
              FROM kurse k
              JOIN benutzer b ON b.id = k.lehrer_id
              LEFT JOIN lehrer_zuordnungen z ON z.lehrer_kuerzel = k.lehrer_kuerzel
-             WHERE k.lehrer_kuerzel IS NOT NULL AND k.lehrer_id IS NOT NULL
+             WHERE k.lehrer_kuerzel IS NOT NULL AND k.lehrer_id IS NOT NULL AND k.lehrer_manuell = 0
              GROUP BY k.lehrer_kuerzel, k.lehrer_id, b.vorname, b.nachname, b.kuerzel, b.extern, b.email"
         )->fetchAll();
 
@@ -279,7 +280,7 @@ class StufenleitungApi
                     0 AS anzahl_kurse, 1 AS manuell
              FROM lehrer_zuordnungen z
              JOIN benutzer b ON b.id = z.benutzer_id
-             WHERE NOT EXISTS (SELECT 1 FROM kurse k WHERE k.lehrer_kuerzel = z.lehrer_kuerzel)"
+             WHERE NOT EXISTS (SELECT 1 FROM kurse k WHERE k.lehrer_kuerzel = z.lehrer_kuerzel AND k.lehrer_manuell = 0)"
         )->fetchAll();
 
         $lehrkraefteZugeordnet = array_merge($lehrkraefteZugeordnet, $lehrkraefteGespeichert);
@@ -994,6 +995,7 @@ class StufenleitungApi
                     k.kursart,
                     k.lehrer_kuerzel,
                     k.lehrer_id,
+                    k.lehrer_manuell,
                     b.vorname      AS lehrer_vorname,
                     b.nachname     AS lehrer_nachname,
                     b.extern       AS lehrer_extern,
@@ -1128,6 +1130,54 @@ class StufenleitungApi
 
         $db->prepare('DELETE FROM kurse WHERE id = ?')->execute([$kursId]);
         return ['ok' => true];
+    }
+
+    /**
+     * Legt die Lehrkraft eines einzelnen Kurses fest (Ausnahme von der Kürzel-Zuordnung,
+     * z.B. gleiches Kürzel an einer Kooperationsschule).
+     *
+     * Body: { modus: 'auto'|'keine'|'konto', lehrer_id?: int }
+     *  - auto:  zurück zur automatischen Zuordnung
+     *  - keine: bewusst keine Lehrkraft (z.B. Lehrkraft einer anderen Schule ist nicht im System)
+     *  - konto: genau diese Lehrkraft (Moodle-Konto oder externe Lehrkraft)
+     *
+     * @return array{ok: bool, lehrer_id: int|null, lehrer_manuell: bool}
+     */
+    public static function setKursLehrkraft(int $kursId, array $body): array
+    {
+        Session::requireRolle('admin', 'stufenleitung');
+        $db = Database::getInstance();
+
+        $modus = $body['modus'] ?? '';
+        if (!in_array($modus, ['auto', 'keine', 'konto'], true)) {
+            http_response_code(422);
+            throw new RuntimeException("Ungültiger Modus '$modus'.");
+        }
+
+        $stmt = $db->prepare('SELECT id FROM kurse WHERE id = ?');
+        $stmt->execute([$kursId]);
+        if ($stmt->fetchColumn() === false) {
+            http_response_code(404);
+            throw new RuntimeException("Kurs $kursId nicht gefunden.");
+        }
+
+        $lehrerId = null;
+        if ($modus === 'konto') {
+            $lehrerId = (int) ($body['lehrer_id'] ?? 0);
+            $stmt = $db->prepare(
+                "SELECT b.id FROM benutzer b
+                 JOIN rollen r ON r.benutzer_id = b.id AND r.rolle = 'lehrkraft'
+                 WHERE b.id = ?"
+            );
+            $stmt->execute([$lehrerId]);
+            if ($lehrerId <= 0 || $stmt->fetchColumn() === false) {
+                http_response_code(422);
+                throw new RuntimeException('Lehrkraft nicht gefunden.');
+            }
+        }
+
+        $neu = Zuordnung::setzeKursLehrer($db, $kursId, $modus !== 'auto', $lehrerId);
+        return ['ok' => true, 'lehrer_id' => $neu, 'lehrer_manuell' => $modus !== 'auto'];
     }
 
     // ------------------------------------------------------------------

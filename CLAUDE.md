@@ -39,7 +39,7 @@ DSGVO-konform (kein CDN, keine Analytics). Installation/Update für Menschen: [R
   nie lesen, ausgeben oder in Tests verwenden.**
 - **Neuer/geänderter Code bekommt Tests.** Unit-Tests prüfen Logik und *welche* Statements gesendet werden;
   ob das SQL stimmt, prüfen nur die Integrationstests → SQL-Änderungen immer dort absichern.
-- Stand: 357 PHP-Unit-, 95 Integrations-, 46 JS-Tests. Zeilenabdeckung von `src/`: Unit allein ≈ 99,0 %, Unit + Integration
+- Stand: 362 PHP-Unit-, 97 Integrations-, 48 JS-Tests. Zeilenabdeckung von `src/`: Unit allein ≈ 99,0 %, Unit + Integration
   ≈ 99,85 % (offen nur `exit`, private Konstruktoren). Nicht abgedeckt: `public/*.php`-Einstiegsskripte, `setup.php`, `bin/`.
 - Test-Nahtstellen im Produktivcode (nicht entfernen): `Support\Prozess::beenden()` statt `exit`,
   `Database::setInstance()`, `Router::jsonBody($roh)`, `MoodleApi::alleNutzer()/get()` (protected).
@@ -143,6 +143,11 @@ Zuordnung, (2) automatisches Matching (Nachname exakt; Vorname exakt oder erster
 Lehrkräfte über `benutzer.kuerzel`, Moodle-Konten vor externen). Manuelle Zuordnungen gelten **personenbezogen für alle
 Kurse** und überleben das Löschen von Kursen/Halbjahren. `benutzer_id = NULL` = „bewusst aufgehoben“ → kein
 Auto-Matching mehr. Alles (auch Automatisches) ist im UI änder- und aufhebbar.
+**Ausnahme je Kurs** (`kurse.lehrer_manuell`, Migration 007; z.B. gleiches Kürzel an einer Kooperationsschule): im
+Dialog „Klausur bearbeiten“ wählbar – „Automatisch“, „Keine Lehrkraft“ (`lehrer_id` NULL) oder eine bestimmte Lehrkraft
+(`PUT /api/stufenleitung/kurse/{id}/lehrkraft`, `modus` auto|keine|konto). Bei `lehrer_manuell = 1` fassen Import
+(`ordneLehrerZu`) und Kürzel-Zuordnung (`speichereLehrerZuordnung`) `lehrer_id` nicht an; solche Kurse erscheinen nicht
+in den Zuordnungs-Listen der Kürzel.
 
 **Externe Lehrkräfte** (`benutzer.extern = 1`, `moodle_id = 'extern:…'`, Rolle `lehrkraft`): Lehrkräfte ohne
 Moodle-Konto (z.B. Klausur an anderer Schule). Pflicht ist nur der Nachname und ein eindeutiges Kürzel (nach dem
@@ -199,7 +204,7 @@ der Rest des Cronjobs (Anwesenheits-Mails) läuft trotzdem weiter; der nächste 
 `GET /api/me` · Admin: `/admin/benutzer[/{id}/rollen]`, `/admin/moodle-sync`, `/admin/faecher[/{k}]`, `/admin/stufen`,
 `/admin/benutzer/{id}/stufenleitungen` · Stufenleitung: `/stufenleitung/gomsth-import`, `…/zuordnungen` (GET/POST),
 `…/moodle-schueler`, `…/externe-lehrkraefte[/{id}]`, `…/meine-stufen[/{id}]`, `…/lehrkraefte`, `…/halbjahre[/{id}/kurse]`,
-`…/halbjahr-vorschlag`, `…/kurse/{id}[/schueler|/zusatz-schueler[/{ks}]]`, `…/entschuldigung/{id}`,
+`…/halbjahr-vorschlag`, `…/kurse/{id}[/schueler|/lehrkraft|/zusatz-schueler[/{ks}]]`, `…/entschuldigung/{id}`,
 `…/email-ausloesen/{klausur}`, `…/daten/{halbjahr}` (löschen) · Klausuren: `/klausuren[/{id}]`, `/klausuren/vorlage`,
 `/klausuren/paste-import`, `/klausuren/meine-nachschreibtermine`, `/kurse` · `/nachschreibtermine[/{id}[/klausuren]]` ·
 `/anwesenheit/{klausur}`, `/nachschreib-anwesenheit/{id}` · Schüler: `/schueler/meine-klausuren`, `…/meine-nachschreibtermine`.

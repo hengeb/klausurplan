@@ -189,6 +189,10 @@ $router->delete('/stufenleitung/kurse/{id}', function (array $p): array {
     return StufenleitungApi::deleteKurs((int) $p['id']);
 }, 'admin', 'stufenleitung');
 
+$router->put('/stufenleitung/kurse/{id}/lehrkraft', function (array $p): array {
+    return StufenleitungApi::setKursLehrkraft((int) $p['id'], Router::jsonBody());
+}, 'admin', 'stufenleitung');
+
 // ------------------------------------------------------------------
 // Klausuren
 // ------------------------------------------------------------------

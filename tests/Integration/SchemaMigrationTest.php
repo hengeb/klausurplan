@@ -137,6 +137,19 @@ final class SchemaMigrationTest extends IntegrationTestCase
         $this->assertNotContains('stufenleitung_erinnerungen', $this->tabellen());
     }
 
+    // ------------------------------------------------------------------ Migration 007: Lehrkraft je Kurs
+
+    public function testMigration007LegtSpalteAnUndIstMehrfachAusfuehrbar(): void
+    {
+        $this->db->exec('ALTER TABLE kurse DROP COLUMN lehrer_manuell'); // Stand vor der Migration
+
+        $sql = (string) file_get_contents(__DIR__ . '/../../migrations/007_kurs_lehrer_manuell.sql');
+        $this->db->exec($sql);
+        $this->db->exec($sql);
+
+        $this->assertContains('lehrer_manuell', $this->spalten('kurse'));
+    }
+
     // ------------------------------------------------------------------ Migration 006: Moodle-Sync-Status
 
     public function testMigration006IstMehrfachAusfuehrbar(): void

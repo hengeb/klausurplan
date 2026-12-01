@@ -1888,6 +1888,7 @@ function renderKlausurZeile(k) {
     const lk = k.lehrer_id
         ? `${nameKommaFormat(k.lehrer_nachname, k.lehrer_vorname)}${k.lehrer_extern == 1 ? ' <small>(extern)</small>' : ''}`
         : `<span class="fehlend">${escHtml(k.lehrer_kuerzel ?? '–')}</span>`;
+    const lkManuell = k.lehrer_manuell == 1 ? ' <small title="Lehrkraft für diesen Kurs manuell festgelegt">(manuell)</small>' : '';
 
     const aktionen = [];
     if (hatRolle('admin', 'stufenleitung')) {
@@ -1904,7 +1905,7 @@ function renderKlausurZeile(k) {
         <tr data-klausur-id="${k.id}">
             <td class="td-kurs">${escHtml(k.kurs_anzeigename)}${k.klausur_nr > 1 ? ` <span class="klausur-nr">(Nr. ${k.klausur_nr})</span>` : ''}</td>
             <td data-label="Art">${escHtml(k.kursart)}</td>
-            <td data-label="Lehrkraft">${lk}</td>
+            <td data-label="Lehrkraft">${lk}${lkManuell}</td>
             <td data-label="Datum">${datum}</td>
             <td data-label="Uhrzeit">${uhrzeit}</td>
             <td data-label="Dauer">${dauer}</td>
@@ -1933,6 +1934,12 @@ function zeigeKlausurBearbeitenDialog(k, nachSpeichern) {
                 <label>Dauer (Minuten)</label>
                 <input type="number" id="dlg-dauer" min="1" max="600" value="${k.dauer_minuten ?? ''}">
             </div>
+            <div class="formular-gruppe">
+                <label for="dlg-lehrkraft">Lehrkraft des Kurses</label>
+                <select id="dlg-lehrkraft" disabled><option>Wird geladen…</option></select>
+                <small class="hinweis">Gilt nur für diesen Kurs (alle seine Klausuren). Nützlich, wenn ein Kürzel mehrfach vorkommt
+                    – z.B. an einer Kooperationsschule – oder die Lehrkraft nicht im System ist.</small>
+            </div>
             <div class="dialog-aktionen">
                 <button class="btn" id="dlg-speichern">Speichern</button>
                 <button class="btn btn-sekundaer" id="dlg-abbrechen">Abbrechen</button>
@@ -1945,6 +1952,18 @@ function zeigeKlausurBearbeitenDialog(k, nachSpeichern) {
     overlay.querySelector('#dlg-abbrechen').addEventListener('click', () => overlay.remove());
     schliessbar(overlay);
 
+    // Lehrkraft-Auswahl: „auto“ = nach Kürzel, „keine“ = bewusst keine, sonst die ID der Lehrkraft
+    const lkSelect = overlay.querySelector('#dlg-lehrkraft');
+    const lkStart  = k.lehrer_manuell == 1 ? (k.lehrer_id ? String(k.lehrer_id) : 'keine') : 'auto';
+    apiFetch('/stufenleitung/lehrkraefte').then(lehrkraefte => {
+        lkSelect.innerHTML =
+            '<option value="auto">Automatisch (nach Kürzel)</option>' +
+            '<option value="keine">Keine Lehrkraft</option>' +
+            lehrkraefte.map(l => `<option value="${l.id}">${nameKommaFormat(l.nachname, l.vorname)}${l.kuerzel ? ` (${escHtml(l.kuerzel)})` : ''}${l.extern == 1 ? ' – extern' : ''}</option>`).join('');
+        lkSelect.value = lkStart;
+        lkSelect.disabled = false;
+    }).catch(() => { lkSelect.innerHTML = '<option>Nicht verfügbar</option>'; });
+
     overlay.querySelector('#dlg-speichern').addEventListener('click', async () => {
         const btn = overlay.querySelector('#dlg-speichern');
         const fehlerEl = overlay.querySelector('#dlg-fehler');
@@ -1952,6 +1971,16 @@ function zeigeKlausurBearbeitenDialog(k, nachSpeichern) {
         fehlerEl.style.display = 'none';
 
         try {
+            // Lehrkraft nur ändern, wenn die Auswahl geladen und verändert wurde
+            if (!lkSelect.disabled && lkSelect.value !== lkStart) {
+                const wahl = lkSelect.value;
+                await apiFetch(`/stufenleitung/kurse/${k.kurs_id}/lehrkraft`, {
+                    method: 'PUT',
+                    body: JSON.stringify(wahl === 'auto' || wahl === 'keine'
+                        ? { modus: wahl }
+                        : { modus: 'konto', lehrer_id: parseInt(wahl) }),
+                });
+            }
             await apiFetch(`/klausuren/${k.id}`, {
                 method: 'PUT',
                 body: JSON.stringify({
