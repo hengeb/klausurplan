@@ -747,6 +747,28 @@ main {
     padding: .3rem 0;
 }
 
+/* Filterzeile über der Liste (Quartal, anderweitig verknüpfte ausblenden) */
+.vk-filter {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem 1.25rem;
+    margin: 0 0 .6rem;
+    font-size: .875rem;
+}
+.vk-filter select { margin-left: .35rem; }
+.vk-filter-check { display: flex; align-items: center; gap: .35rem; cursor: pointer; }
+
+/* .check-zeile setzt display:flex und steht weiter unten als .versteckt → hier spezifischer */
+.vk-liste .vk-zeile.versteckt { display: none; }
+
+/* Klausur hängt schon an einem anderen Nachschreibtermin: ausgegraut */
+.vk-anderswo .vk-kursblock { opacity: .5; }
+.vk-anderswo-hinweis {
+    font-size: .75rem;
+    color: #555;
+}
+
 .vk-kursblock {
     display: flex;
     flex-direction: column;

@@ -124,11 +124,18 @@ final class LehrkraftApiTest extends TestCase
             ['klausur_id' => 10, 'kurs_schueler_id' => 2, 'name_roh' => 'C|D'],
         ]);
 
+        $this->db->onRows('/FROM nachschreib_zuordnungen nz/', [
+            ['klausur_id' => 11, 'id' => 7, 'termin_datum' => '2026-03-01'],
+        ]);
+
         $klausuren = LehrkraftApi::getKlausuren();
 
         $this->assertCount(2, $klausuren[0]['nachschreiber']);
         $this->assertSame([], $klausuren[1]['nachschreiber']);
         $this->assertSame([10, 11], $this->db->aufrufe('/FROM anwesenheiten a\s+JOIN kurs_schueler ks/')[0]['params']);
+        $this->assertSame([], $klausuren[0]['nachschreibtermine']);
+        $this->assertSame([['id' => 7, 'termin_datum' => '2026-03-01']], $klausuren[1]['nachschreibtermine'], 'bereits verknüpfte Termine');
+        $this->assertSame([10, 11], $this->db->aufrufe('/FROM nachschreib_zuordnungen nz/')[0]['params']);
     }
 
     public function testOhneKlausurenKeineNachschreiberAbfrage(): void
@@ -138,6 +145,7 @@ final class LehrkraftApiTest extends TestCase
 
         $this->assertSame([], LehrkraftApi::getKlausuren());
         $this->assertFalse($this->db->wurdeAusgefuehrt('/FROM anwesenheiten a\s+JOIN kurs_schueler ks/'));
+        $this->assertFalse($this->db->wurdeAusgefuehrt('/FROM nachschreib_zuordnungen/'));
     }
 
     // ------------------------------------------------------------------ Klausuren anlegen/ändern
@@ -180,7 +188,7 @@ final class LehrkraftApiTest extends TestCase
         $r = LehrkraftApi::postKlausur(['kurs_id' => '9', 'termin_datum' => '31.01.2026', 'termin_uhrzeit' => '8:00', 'dauer_minuten' => '90']);
 
         $this->assertSame(['id' => 88, 'klausur_nr' => 3], $r);
-        $this->assertSame([9, 3, '2026-01-31', '08:00:00', 90, 5], $this->db->aufrufe('/^INSERT INTO klausuren/')[0]['params']);
+        $this->assertSame([9, 3, '2026-01-31', '08:00:00', 90, null, 5], $this->db->aufrufe('/^INSERT INTO klausuren/')[0]['params']);
         $this->assertFalse($this->db->wurdeAusgefuehrt('/stufenleitungen/'), 'keine Stufenprüfung beim Anlegen');
     }
 
@@ -193,7 +201,7 @@ final class LehrkraftApiTest extends TestCase
         $r = LehrkraftApi::postKlausur(['kurs_id' => 9, 'klausur_nr' => 2, 'termin_datum' => '2026-02-03']);
 
         $this->assertSame(2, $r['klausur_nr']);
-        $this->assertSame([9, 2, '2026-02-03', null, null, 5], $this->db->aufrufe('/^INSERT INTO klausuren/')[0]['params']);
+        $this->assertSame([9, 2, '2026-02-03', null, null, null, 5], $this->db->aufrufe('/^INSERT INTO klausuren/')[0]['params']);
         $this->assertFalse($this->db->wurdeAusgefuehrt('/MAX\(klausur_nr\)/'));
     }
 
@@ -206,24 +214,72 @@ final class LehrkraftApiTest extends TestCase
 
         LehrkraftApi::postKlausur(['kurs_id' => 9, 'termin_datum' => '2026-02-30', 'termin_uhrzeit' => '25:00', 'dauer_minuten' => -5]);
 
-        $this->assertSame([9, 1, null, null, null, 5], $this->db->aufrufe('/^INSERT INTO klausuren/')[0]['params']);
+        $this->assertSame([9, 1, null, null, null, null, 5], $this->db->aufrufe('/^INSERT INTO klausuren/')[0]['params']);
+    }
+
+    /** Kurs 9 liegt im angegebenen Halbjahr (Abschnitt). */
+    private function kursImHalbjahr(int $abschnitt): void
+    {
+        $this->db->onScalar('/SELECT h\.abschnitt FROM kurse k/', $abschnitt);
+    }
+
+    public function testKlausurAnlegenMitQuartal(): void
+    {
+        $this->alsStufenleitung();
+        $this->db->onScalar('/SELECT id FROM kurse WHERE id/', 9);
+        $this->db->on('/^INSERT INTO klausuren/', FakeResult::insert(88));
+        $this->kursImHalbjahr(2);
+
+        LehrkraftApi::postKlausur(['kurs_id' => 9, 'klausur_nr' => 1, 'quartal' => '3']);
+
+        $this->assertSame([9, 1, null, null, null, 3, 5], $this->db->aufrufe('/^INSERT INTO klausuren/')[0]['params']);
+        $this->assertSame([9], $this->db->aufrufe('/SELECT h\.abschnitt FROM kurse k/')[0]['params']);
+    }
+
+    public function testKlausurAnlegenMitUngueltigemQuartal(): void
+    {
+        $this->alsStufenleitung();
+        $this->db->onScalar('/SELECT id FROM kurse WHERE id/', 9);
+        $this->kursImHalbjahr(1);
+
+        $this->erwarteFehler(fn () => LehrkraftApi::postKlausur(['kurs_id' => 9, 'quartal' => 5]), 'Ungültiges Quartal', 422);
+        $this->erwarteFehler(fn () => LehrkraftApi::postKlausur(['kurs_id' => 9, 'quartal' => 3]), 'Das 3. Quartal liegt im 2. Halbjahr', 422);
+        $this->assertFalse($this->db->wurdeAusgefuehrt('/^INSERT INTO klausuren/'));
     }
 
     public function testKlausurBearbeiten(): void
     {
         $this->alsStufenleitung();
-        $this->db->onScalar('/SELECT id FROM klausuren WHERE id/', 3);
+        $this->db->onScalar('/SELECT kurs_id FROM klausuren WHERE id/', 9);
 
         $r = LehrkraftApi::putKlausur(3, ['termin_datum' => '2026-05-05', 'termin_uhrzeit' => '09:15', 'dauer_minuten' => 45]);
 
         $this->assertSame(['ok' => true], $r);
-        $this->assertSame(['2026-05-05', '09:15:00', 45, 3], $this->db->aufrufe('/^UPDATE klausuren/')[0]['params']);
+        $update = $this->db->aufrufe('/^UPDATE klausuren/')[0];
+        $this->assertSame(['2026-05-05', '09:15:00', 45, 3], $update['params']);
+        $this->assertStringNotContainsString('quartal', $update['sql'], 'ohne Schlüssel bleibt das Quartal unverändert');
+    }
+
+    public function testKlausurBearbeitenSetztOderLeertDasQuartal(): void
+    {
+        $this->alsStufenleitung();
+        $this->db->onScalar('/SELECT kurs_id FROM klausuren WHERE id/', 9);
+        $this->kursImHalbjahr(1);
+
+        LehrkraftApi::putKlausur(3, ['quartal' => 2]);
+        LehrkraftApi::putKlausur(3, ['quartal' => null]);
+
+        $updates = $this->db->aufrufe('/^UPDATE klausuren/');
+        $this->assertSame([null, null, null, 2, 3], $updates[0]['params']);
+        $this->assertSame([null, null, null, null, 3], $updates[1]['params']);
+        $this->assertSame([9], $this->db->aufrufe('/SELECT h\.abschnitt/')[0]['params']);
+        $this->erwarteFehler(fn () => LehrkraftApi::putKlausur(3, ['quartal' => 4]), 'Das 4. Quartal liegt im 2. Halbjahr', 422);
     }
 
     public function testKlausurBearbeitenLoeschtTermineBeiLeerenFeldern(): void
     {
         $this->alsStufenleitung();
-        $this->db->onScalar('/SELECT id FROM klausuren WHERE id/', 3);
+        $this->db->onScalar('/SELECT kurs_id FROM klausuren WHERE id/', 9);
 
         LehrkraftApi::putKlausur(3, ['termin_datum' => '', 'termin_uhrzeit' => null]);
 
@@ -249,9 +305,9 @@ final class LehrkraftApiTest extends TestCase
 
     // ------------------------------------------------------------------ Excel-Paste-Import
 
-    private function pasteZeile(string $kurs, string $datum = '', string $uhrzeit = '', string $dauer = ''): array
+    private function pasteZeile(string $kurs, string $datum = '', string $uhrzeit = '', string $dauer = '', string $quartal = ''): array
     {
-        return ['Kurs' => $kurs, 'Datum' => $datum, 'Uhrzeit' => $uhrzeit, 'Dauer' => $dauer];
+        return ['Kurs' => $kurs, 'Datum' => $datum, 'Uhrzeit' => $uhrzeit, 'Dauer' => $dauer, 'Quartal' => $quartal];
     }
 
     /** Bekannte Kurse: kurs_kuerzel → id. */
@@ -270,7 +326,8 @@ final class LehrkraftApiTest extends TestCase
         $r = LehrkraftApi::postPasteImport([$this->pasteZeile('SP_Q2_GK1_SZ', '31.01.2026', '8:00', '90')]);
 
         $this->assertSame(['erstellt' => 1, 'aktualisiert' => 0, 'fehler' => []], $r);
-        $this->assertSame([4, 1, '2026-01-31', '08:00:00', 90, 5], $this->db->aufrufe('/^INSERT INTO klausuren/')[0]['params']);
+        $this->assertSame([4, 1, '2026-01-31', '08:00:00', 90, null, 5], $this->db->aufrufe('/^INSERT INTO klausuren/')[0]['params']);
+        $this->assertFalse($this->db->wurdeAusgefuehrt('/SELECT h\.abschnitt/'), 'ohne Quartal keine Halbjahresprüfung');
     }
 
     public function testPasteImportAktualisiertKlausurMitGleichemDatum(): void
@@ -282,7 +339,9 @@ final class LehrkraftApiTest extends TestCase
         $r = LehrkraftApi::postPasteImport([$this->pasteZeile('X', '31.01.2026', '9:00', '60')]);
 
         $this->assertSame(1, $r['aktualisiert']);
-        $this->assertSame(['09:00:00', 60, 12], $this->db->aufrufe('/^UPDATE klausuren SET termin_uhrzeit/')[0]['params']);
+        $update = $this->db->aufrufe('/^UPDATE klausuren SET termin_uhrzeit/')[0];
+        $this->assertSame(['09:00:00', 60, null, 12], $update['params']);
+        $this->assertStringContainsString('quartal = COALESCE(?, quartal)', $update['sql'], 'leeres Quartal behält das alte');
         $this->assertFalse($this->db->wurdeAusgefuehrt('/^INSERT/'));
     }
 
@@ -295,7 +354,7 @@ final class LehrkraftApiTest extends TestCase
         $r = LehrkraftApi::postPasteImport([$this->pasteZeile('X', '31.01.2026')]);
 
         $this->assertSame(1, $r['aktualisiert']);
-        $this->assertSame(['2026-01-31', null, null, 13], $this->db->aufrufe('/^UPDATE klausuren\s+SET termin_datum/')[0]['params']);
+        $this->assertSame(['2026-01-31', null, null, null, 13], $this->db->aufrufe('/^UPDATE klausuren\s+SET termin_datum/')[0]['params']);
     }
 
     public function testPasteImportOhneDatumLegtBeiVorhandenerDatumsloserKlausurNichtsNeuesAn(): void
@@ -325,6 +384,24 @@ final class LehrkraftApiTest extends TestCase
         $this->assertCount(2, $r['fehler']);
         $this->assertStringContainsString('Ungültiges Datum', $r['fehler'][0]['meldung']);
         $this->assertSame('Kurs "GIBT_ES_NICHT" nicht gefunden.', $r['fehler'][1]['meldung']);
+    }
+
+    public function testPasteImportMitQuartalPrueftDasHalbjahr(): void
+    {
+        $this->alsStufenleitung();
+        $this->kurse(['X' => 4]);
+        $this->db->onScalar('/SELECT COALESCE\(MAX\(klausur_nr\)/', 1);
+        $this->db->onScalar('/SELECT h\.abschnitt FROM kurse k/', 1);
+
+        $r = LehrkraftApi::postPasteImport([
+            $this->pasteZeile('X', '01.10.2026', '', '', '1. Quartal'),
+            $this->pasteZeile('X', '01.03.2027', '', '', '3'),     // 3. Quartal passt nicht zum 1. Halbjahr
+        ]);
+
+        $this->assertSame(1, $r['erstellt']);
+        $this->assertSame(2, $r['fehler'][0]['zeile']);
+        $this->assertStringContainsString('Das 3. Quartal liegt im 2. Halbjahr', $r['fehler'][0]['meldung']);
+        $this->assertSame([4, 1, '2026-10-01', null, null, 1, 5], $this->db->aufrufe('/^INSERT INTO klausuren/')[0]['params']);
     }
 
     public function testPasteImportMitHalbjahrSuchtNurDort(): void
@@ -403,9 +480,9 @@ final class LehrkraftApiTest extends TestCase
 
         $this->assertStringStartsWith("\xEF\xBB\xBF", $csv, 'UTF-8-BOM für Excel');
         $zeilen = explode("\n", trim(substr($csv, 3)));
-        $this->assertSame('Kurs;Anzeigename;TN;Datum;Uhrzeit;Dauer', $zeilen[0]);
-        $this->assertSame('SP_Q2_GK1_SZ;"Q2 Sport GK 1 SZ";12;;;', $zeilen[1]);
-        $this->assertSame('M_Q2_LK1_MA;"Q2 Mathe ""LK"" 1";0;;;', $zeilen[2]);
+        $this->assertSame('Kurs;Anzeigename;TN;Datum;Uhrzeit;Dauer;Quartal', $zeilen[0]);
+        $this->assertSame('SP_Q2_GK1_SZ;"Q2 Sport GK 1 SZ";12;;;;', $zeilen[1]);
+        $this->assertSame('M_Q2_LK1_MA;"Q2 Mathe ""LK"" 1";0;;;;', $zeilen[2]);
         $this->assertSame([6], $this->db->aufrufe('/SELECT k\.kurs_kuerzel/')[0]['params']);
     }
 
@@ -426,7 +503,7 @@ final class LehrkraftApiTest extends TestCase
 
         $csv = $this->vorlage();
 
-        $this->assertStringContainsString('X;Y;1;;;', $csv);
+        $this->assertStringContainsString('X;Y;1;;;;', $csv);
         $this->assertSame(['2025/2026', 2], $this->db->aufrufe('/SELECT h\.id FROM halbjahre h/')[0]['params']);
         $this->assertStringContainsString('EXISTS (SELECT 1 FROM kurse k WHERE k.halbjahr_id = h.id)', $this->db->aufrufe('/SELECT s\.schuljahr, MAX/')[0]['sql']);
     }
@@ -437,7 +514,7 @@ final class LehrkraftApiTest extends TestCase
 
         $csv = $this->vorlage();
 
-        $this->assertSame("\xEF\xBB\xBFKurs;Anzeigename;TN;Datum;Uhrzeit;Dauer\n", $csv);
+        $this->assertSame("\xEF\xBB\xBFKurs;Anzeigename;TN;Datum;Uhrzeit;Dauer;Quartal\n", $csv);
     }
 
     // ------------------------------------------------------------------ Nachschreibtermine
@@ -539,6 +616,41 @@ final class LehrkraftApiTest extends TestCase
 
         $this->assertSame(0, $r['verknuepft']);
         $this->assertFalse($this->db->wurdeAusgefuehrt('/^INSERT INTO nachschreib_zuordnungen/'));
+    }
+
+    public function testExportPrueftRolleUndTermin(): void
+    {
+        $this->alsBenutzer(5, ['schueler']);
+        $this->erwarteZugriffVerweigert(fn () => LehrkraftApi::exportNachschreibtermin(4));
+
+        $this->alsBenutzer(5, ['lehrkraft']);
+        $this->erwarteFehler(fn () => LehrkraftApi::exportNachschreibtermin(4), 'Nachschreibtermin 4 nicht gefunden', 404);
+    }
+
+    public function testExportLiefertTeilnehmendeAlsCsv(): void
+    {
+        $this->alsBenutzer(5, ['stufenleitung']);
+        $this->db->onRows('/SELECT termin_datum FROM nachschreibtermine/', [['termin_datum' => '2026-03-01']]);
+        $this->db->onRows('/FROM nachschreib_zuordnungen nz/', [
+            ['kurs_anzeigename' => 'Q2 Sport GK 1', 'klausur_nr' => 1, 'dauer_minuten' => 90, 'lehrer_kuerzel' => 'SZ',
+             'lehrer_vorname' => 'Anna', 'lehrer_nachname' => 'Lehr', 'name_roh' => 'Muster|Max', 'vorname' => 'Max', 'nachname' => 'Muster'],
+            ['kurs_anzeigename' => 'Q2 Mathe LK', 'klausur_nr' => 2, 'dauer_minuten' => null, 'lehrer_kuerzel' => 'XY',
+             'lehrer_vorname' => null, 'lehrer_nachname' => null, 'name_roh' => 'Ohne|Konto', 'vorname' => null, 'nachname' => null],
+            ['kurs_anzeigename' => 'Q2 Bio', 'klausur_nr' => 1, 'dauer_minuten' => 45, 'lehrer_kuerzel' => null,
+             'lehrer_vorname' => null, 'lehrer_nachname' => 'Extern', 'name_roh' => 'Nurname', 'vorname' => null, 'nachname' => null],
+        ]);
+
+        $csv = $this->ausgabe(fn () => LehrkraftApi::exportNachschreibtermin(4));
+
+        $this->assertStringStartsWith("\xEF\xBB\xBF", $csv);
+        $zeilen = explode("\n", trim(substr($csv, 3)));
+        $this->assertSame([
+            'Kurs;Lehrkraft;Schüler*in;"Dauer (Minuten)"',
+            '"Q2 Sport GK 1";"Lehr, Anna";"Muster, Max";90',
+            '"Q2 Mathe LK (Nr. 2)";XY;"Ohne, Konto";',
+            '"Q2 Bio";Extern;Nurname;45',
+        ], $zeilen);
+        $this->assertSame([4], $this->db->aufrufe('/FROM nachschreib_zuordnungen nz/')[0]['params']);
     }
 
     public function testMeineNachschreibtermine(): void

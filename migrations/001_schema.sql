@@ -90,6 +90,7 @@ CREATE TABLE IF NOT EXISTS klausuren (
     termin_datum   DATE,
     termin_uhrzeit TIME,
     dauer_minuten  SMALLINT,
+    quartal        TINYINT,
     erstellt_am    DATETIME DEFAULT CURRENT_TIMESTAMP,
     erstellt_von   INT,
     FOREIGN KEY (kurs_id)      REFERENCES kurse(id)    ON DELETE CASCADE,

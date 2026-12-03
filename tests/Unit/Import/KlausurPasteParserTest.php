@@ -73,10 +73,31 @@ final class KlausurPasteParserTest extends TestCase
         $this->assertSame($erwartet, KlausurPasteParser::parseDauer($eingabe));
     }
 
+    public static function quartalFaelle(): array
+    {
+        return [
+            'Ziffer'       => ['3', 3],
+            'mit Punkt'    => ['1.', 1],
+            'ausgeschrieben' => ['4. Quartal', 4],
+            'klein'        => [' 2 quartal ', 2],
+            'leer'         => ['', null],
+            'zu groß'      => ['5', null],
+            'null'         => ['0', null],
+            'Stufe Q1'     => ['Q1', null],
+            'Text'         => ['erstes', null],
+        ];
+    }
+
+    #[DataProvider('quartalFaelle')]
+    public function testParseQuartal(string $eingabe, ?int $erwartet): void
+    {
+        $this->assertSame($erwartet, KlausurPasteParser::parseQuartal($eingabe));
+    }
+
     public function testParseVollstaendigeZeile(): void
     {
         $ergebnis = KlausurPasteParser::parse([
-            ['Kurs' => 'SP_Q2_GK1_SZ', 'Datum' => '31.01.2024', 'Uhrzeit' => '8:00', 'Dauer' => '90'],
+            ['Kurs' => 'SP_Q2_GK1_SZ', 'Datum' => '31.01.2024', 'Uhrzeit' => '8:00', 'Dauer' => '90', 'Quartal' => '2'],
         ]);
 
         $this->assertSame([], $ergebnis['fehler']);
@@ -85,6 +106,7 @@ final class KlausurPasteParserTest extends TestCase
             'termin_datum'   => '2024-01-31',
             'termin_uhrzeit' => '08:00:00',
             'dauer_minuten'  => 90,
+            'quartal'        => 2,
         ]], $ergebnis['zeilen']);
     }
 
@@ -104,6 +126,7 @@ final class KlausurPasteParserTest extends TestCase
         $this->assertNull($ergebnis['zeilen'][0]['termin_datum']);
         $this->assertNull($ergebnis['zeilen'][0]['termin_uhrzeit']);
         $this->assertNull($ergebnis['zeilen'][0]['dauer_minuten']);
+        $this->assertNull($ergebnis['zeilen'][0]['quartal']);
     }
 
     public function testFehlerWerdenProZeileGemeldetUndFehlerhafteZeilenUebersprungen(): void
@@ -114,11 +137,13 @@ final class KlausurPasteParserTest extends TestCase
             ['Kurs' => 'B', 'Uhrzeit' => '25:00'],                       // 3: Uhrzeit
             ['Kurs' => 'C', 'Dauer' => 'lang'],                          // 4: Dauer
             ['Kurs' => 'D', 'Datum' => '01.02.2025', 'Dauer' => '60'],   // 5: gültig
+            ['Kurs' => 'E', 'Quartal' => 'Q1'],                          // 6: Quartal
         ]);
 
         $this->assertCount(1, $ergebnis['zeilen']);
         $this->assertSame('D', $ergebnis['zeilen'][0]['kurs_kuerzel']);
-        $this->assertSame([1, 2, 3, 4], array_column($ergebnis['fehler'], 'zeile'));
+        $this->assertSame([1, 2, 3, 4, 6], array_column($ergebnis['fehler'], 'zeile'));
+        $this->assertStringContainsString('Ungültiges Quartal', $ergebnis['fehler'][4]['meldung']);
         $this->assertStringContainsString('Kurs fehlt', $ergebnis['fehler'][0]['meldung']);
         $this->assertStringContainsString('Ungültiges Datum', $ergebnis['fehler'][1]['meldung']);
         $this->assertStringContainsString('Ungültige Uhrzeit', $ergebnis['fehler'][2]['meldung']);

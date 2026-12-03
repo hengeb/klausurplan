@@ -191,8 +191,8 @@ final class KlausurenTest extends IntegrationTestCase
 
         $zeilen = $this->vorlage();
 
-        $this->assertSame(['Kurs', 'Anzeigename', 'TN', 'Datum', 'Uhrzeit', 'Dauer'], $zeilen[0]);
-        $this->assertSame([['D_Q1_GK1_ZZ', 'Q1 Deutsch GK 1 ZZ', '2', '', '', '']], array_slice($zeilen, 1));
+        $this->assertSame(['Kurs', 'Anzeigename', 'TN', 'Datum', 'Uhrzeit', 'Dauer', 'Quartal'], $zeilen[0]);
+        $this->assertSame([['D_Q1_GK1_ZZ', 'Q1 Deutsch GK 1 ZZ', '2', '', '', '', '']], array_slice($zeilen, 1));
     }
 
     public function testVorlageIstNichtLeerWennDasNeuesteHalbjahrOhneKurseIst(): void
@@ -245,5 +245,75 @@ final class KlausurenTest extends IntegrationTestCase
         $this->assertSame([], LehrkraftApi::getNachschreibtermine()[0]['klausuren']);
         LehrkraftApi::deleteNachschreibtermin($id);
         $this->assertSame([], LehrkraftApi::getNachschreibtermine());
+    }
+
+    public function testKlausurlisteMeldetBereitsVerknuepfteNachschreibtermine(): void
+    {
+        $klausur = $this->fx->klausur($this->kursQ2, '2026-10-06');
+        $andere  = $this->fx->klausur($this->kursQ2, '2026-11-06', null, 2);
+        $t1 = LehrkraftApi::postNachschreibtermin(['termin_datum' => '2026-12-02'])['id'];
+        $t2 = LehrkraftApi::postNachschreibtermin(['termin_datum' => '2026-12-01'])['id'];
+        LehrkraftApi::postNachschreibterminKlausuren($t1, ['klausur_ids' => [$klausur]]);
+        LehrkraftApi::postNachschreibterminKlausuren($t2, ['klausur_ids' => [$klausur]]);
+        $_GET['nachschreiber'] = '1';
+
+        $liste = array_column(LehrkraftApi::getKlausuren(), null, 'id');
+
+        $this->assertSame([['id' => $t2, 'termin_datum' => '2026-12-01'], ['id' => $t1, 'termin_datum' => '2026-12-02']],
+            $liste[$klausur]['nachschreibtermine'], 'nach Datum sortiert');
+        $this->assertSame([], $liste[$andere]['nachschreibtermine']);
+    }
+
+    public function testExportDerNachschreiberInnen(): void
+    {
+        $klausur = $this->fx->klausur($this->kursQ2, '2026-10-06');
+        $this->db->prepare('UPDATE klausuren SET dauer_minuten = 90 WHERE id = ?')->execute([$klausur]);
+        $ohneLk  = $this->fx->klausur($this->kursQ1, '2026-10-07');
+        $konto   = $this->fx->benutzer('Eva', 'Schüler', ['schueler']);
+        $eva = $this->fx->kursSchueler($this->kursQ2, 'Schüler|Eva', $konto);
+        $max = $this->fx->kursSchueler($this->kursQ2, 'Mustermann|Max');
+        $ida = $this->fx->kursSchueler($this->kursQ2, 'Anders|Ida');
+        $tom = $this->fx->kursSchueler($this->kursQ1, 'Tal|Tom');
+        $this->fx->anwesenheit($klausur, $eva, 'fehlend', 1);
+        $this->fx->anwesenheit($klausur, $max, 'fehlend', null);
+        $this->fx->anwesenheit($klausur, $ida, 'fehlend', 0);  // unentschuldigt → schreibt nicht nach
+        $this->fx->anwesenheit($ohneLk, $tom, 'fehlend', null);
+        $id = LehrkraftApi::postNachschreibtermin(['termin_datum' => '2026-12-02'])['id'];
+        LehrkraftApi::postNachschreibterminKlausuren($id, ['klausur_ids' => [$klausur, $ohneLk]]);
+
+        $csv = $this->ausgabe(fn () => LehrkraftApi::exportNachschreibtermin($id));
+
+        $this->assertSame([
+            'Kurs;Lehrkraft;Schüler*in;"Dauer (Minuten)"',
+            '"Q1 Deutsch GK 1 ZZ";ZZ;"Tal, Tom";',
+            '"Q2 Sport GK 1 SZ";"Lehrer (SZ), Anna";"Mustermann, Max";90',
+            '"Q2 Sport GK 1 SZ";"Lehrer (SZ), Anna";"Schüler, Eva";90',
+        ], explode("\n", trim(substr($csv, 3))));
+    }
+
+    // ------------------------------------------------------------------ Quartal
+
+    public function testQuartalBeimAnlegenBearbeitenUndImport(): void
+    {
+        $id = LehrkraftApi::postKlausur(['kurs_id' => $this->kursQ2, 'quartal' => 2])['id'];
+        $quartal = fn () => $this->fx->wert('SELECT quartal FROM klausuren WHERE id = ?', [$id]);
+        $this->assertSame(2, (int) $quartal());
+
+        LehrkraftApi::putKlausur($id, ['dauer_minuten' => 90]);
+        $this->assertSame(2, (int) $quartal(), 'ohne Schlüssel unverändert');
+        LehrkraftApi::putKlausur($id, ['quartal' => 1]);
+        $this->assertSame(1, (int) $quartal());
+
+        $this->erwarteFehler(fn () => LehrkraftApi::putKlausur($id, ['quartal' => 3]), 'Das 3. Quartal liegt im 2. Halbjahr', 422);
+
+        // Import: datumslose Klausur füllen, leeres Quartal behält das alte
+        LehrkraftApi::postPasteImport([['Kurs' => 'SPA_Q2_GK1_SZ', 'Datum' => '06.10.2026', 'Quartal' => '']], $this->hjQ2);
+        $this->assertSame(1, (int) $quartal());
+        LehrkraftApi::postPasteImport([['Kurs' => 'SPA_Q2_GK1_SZ', 'Datum' => '06.10.2026', 'Quartal' => '2. Quartal']], $this->hjQ2);
+        $this->assertSame(2, (int) $quartal());
+        $r = LehrkraftApi::postPasteImport([['Kurs' => 'SPA_Q2_GK1_SZ', 'Datum' => '07.03.2027', 'Quartal' => '4']], $this->hjQ2);
+        $this->assertSame(1, count($r['fehler']), '4. Quartal passt nicht zum 1. Halbjahr');
+
+        $this->assertSame(2, (int) LehrkraftApi::getKlausuren()[0]['quartal']);
     }
 }

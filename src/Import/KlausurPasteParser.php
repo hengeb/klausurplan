@@ -55,11 +55,18 @@ class KlausurPasteParser
                 continue;
             }
 
+            $quartal = self::parseQuartal($norm['quartal'] ?? '');
+            if (($norm['quartal'] ?? '') !== '' && $quartal === null) {
+                $fehler[] = ['zeile' => $i + 1, 'meldung' => 'Ungültiges Quartal: "' . $norm['quartal'] . '". Erwartet: 1 bis 4'];
+                continue;
+            }
+
             $zeilen[] = [
                 'kurs_kuerzel'  => $norm['kurs'],
                 'termin_datum'  => $datum,
                 'termin_uhrzeit'=> $uhrzeit,
                 'dauer_minuten' => $dauer,
+                'quartal'       => $quartal,
             ];
         }
 
@@ -122,6 +129,19 @@ class KlausurPasteParser
 
         if (ctype_digit($str) && (int) $str > 0) {
             return (int) $str;
+        }
+
+        return null;
+    }
+
+    /**
+     * Quartal im Schuljahr: „3“, „3.“ oder „3. Quartal“ → 3; leer oder ungültig → null.
+     * (Bewusst kein „Q3“ – das ließe sich mit der Stufe Q1/Q2 verwechseln.)
+     */
+    public static function parseQuartal(string $str): ?int
+    {
+        if (preg_match('/^([1-4])\.?(\s*Quartal)?$/iu', trim($str), $m)) {
+            return (int) $m[1];
         }
 
         return null;

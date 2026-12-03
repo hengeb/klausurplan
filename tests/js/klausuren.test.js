@@ -190,12 +190,16 @@ test('Klausur bearbeiten sendet die geänderten Werte', async () => {
     d.querySelector('#dlg-datum').value = '2026-11-02';
     d.querySelector('#dlg-uhrzeit').value = '09:15';
     d.querySelector('#dlg-dauer').value = '45';
+    // Klausur im 1. Halbjahr: nur 1./2. Quartal wählbar
+    const quartal = d.querySelector('#dlg-quartal');
+    assert.deepEqual([...quartal.options].map(o => o.value), ['', '1', '2']);
+    quartal.value = '2';
     calls.length = 0;
     d.querySelector('#dlg-speichern').click();
     await warten();
 
     const put = calls.find(c => c.startsWith('PUT /klausuren/1'));
-    assert.deepEqual(JSON.parse(put.slice('PUT /klausuren/1 '.length)), { termin_datum: '2026-11-02', termin_uhrzeit: '09:15', dauer_minuten: 45 });
+    assert.deepEqual(JSON.parse(put.slice('PUT /klausuren/1 '.length)), { termin_datum: '2026-11-02', termin_uhrzeit: '09:15', dauer_minuten: 45, quartal: 2 });
     assert.equal(d.querySelector('.dialog-overlay'), null);
 });
 
@@ -220,11 +224,14 @@ test('Einzeln anlegen: Stufen-Vorauswahl, Kursliste je Stufe, Halbjahresgruppen'
     assert.match(d.querySelector('#neu-fehler').textContent, /Kurs auswählen/);
 
     d.querySelector('#neu-kurs').value = '3';
+    ereignis(w, d.querySelector('#neu-kurs'), 'change');
+    assert.deepEqual([...d.querySelectorAll('#neu-quartal option')].map(o => o.value), ['', '1', '2'], 'Quartale passend zum Halbjahr');
+    d.querySelector('#neu-quartal').value = '1';
     d.querySelector('#neu-datum').value = '2026-10-05';
     calls.length = 0;
     d.querySelector('#neu-speichern').click();
     await warten();
-    assert.ok(calls.some(c => c.startsWith('POST /klausuren ') && c.includes('"kurs_id":3') && c.includes('2026-10-05')));
+    assert.ok(calls.some(c => c.startsWith('POST /klausuren ') && c.includes('"kurs_id":3') && c.includes('2026-10-05') && c.includes('"quartal":1')));
     assert.match(d.querySelector('#neu-ok').textContent, /angelegt/);
 });
 
@@ -424,6 +431,60 @@ test('Nachschreibtermine: „Klausuren verknüpfen“ öffnet einen Dialog und s
     assert.ok(calls.includes('POST /nachschreibtermine/7/klausuren {"klausur_ids":[1,3]}'), calls.join('\n'));
     assert.equal(d.querySelector('.dialog-verknuepfung'), null, 'Dialog geschlossen');
     assert.ok(calls.includes('GET /nachschreibtermine'), 'Liste neu geladen');
+});
+
+test('Klausuren verknüpfen: Quartalsfilter (gemerkt) und anderweitig verknüpfte Klausuren', async () => {
+    const fx = nachschreibFixtures();
+    fx['GET /klausuren?nachschreiber=1'] = [
+        { id: 1, klausur_nr: 1, kurs_anzeigename: 'Q2 Sport', schuljahr: '2026/2027', quartal: 1, nachschreiber: [], nachschreibtermine: [{ id: 7, termin_datum: '2026-11-20' }] },
+        { id: 2, klausur_nr: 1, kurs_anzeigename: 'Q2 Bio', schuljahr: '2026/2027', quartal: 1, nachschreiber: [], nachschreibtermine: [{ id: 8, termin_datum: '2026-11-27' }] },
+        { id: 3, klausur_nr: 1, kurs_anzeigename: 'Q2 Mathe', schuljahr: '2026/2027', quartal: 2, nachschreiber: [], nachschreibtermine: [] },
+        { id: 4, klausur_nr: 1, kurs_anzeigename: 'Q2 Kunst', schuljahr: '2026/2027', quartal: null, nachschreiber: [], nachschreibtermine: [] },
+    ];
+    const { w, d } = await starte('nachschreibtermine', SL, fx, { warteMs: 60 });
+    const sichtbar = () => [...d.querySelectorAll('.vk-zeile:not(.versteckt) input')].map(i => i.value);
+    const oeffne = async () => { d.querySelector('.btn-nt-klausuren').click(); await warten(); };
+
+    await oeffne();
+    const quartal = d.querySelector('.vk-quartal');
+    assert.deepEqual([...quartal.options].map(o => o.textContent),
+        ['Alle Quartale', '1. Quartal 2026/2027', '2. Quartal 2026/2027', 'Ohne Quartal']);
+    assert.equal(quartal.value, 'alle', 'ohne gemerkte Wahl: alle');
+    assert.deepEqual(sichtbar(), ['1', '2', '3', '4']);
+
+    // Mit einem anderen Termin verknüpft: ausgegraut + Hinweis; der eigene Termin zählt nicht
+    const bio = d.querySelector('.vk-liste input[value="2"]').closest('.vk-zeile');
+    assert.ok(bio.classList.contains('vk-anderswo'));
+    assert.match(bio.textContent, /bereits verknüpft: 27\.11\.2026/);
+    assert.ok(!d.querySelector('.vk-liste input[value="1"]').closest('.vk-zeile').classList.contains('vk-anderswo'));
+
+    // Quartal 2 wählen: die bereits gewählte Klausur 1 bleibt sichtbar
+    quartal.value = '2026/2027|2';
+    ereignis(w, quartal, 'change');
+    assert.deepEqual(sichtbar(), ['1', '3']);
+
+    // Anderweitig verknüpfte ausblenden
+    quartal.value = 'alle';
+    ereignis(w, quartal, 'change');
+    const ausblenden = d.querySelector('.vk-anderswo-ausblenden');
+    ausblenden.checked = true;
+    ereignis(w, ausblenden, 'change');
+    assert.deepEqual(sichtbar(), ['1', '3', '4']);
+
+    // Beides wird gemerkt
+    quartal.value = 'ohne';
+    ereignis(w, quartal, 'change');
+    d.querySelector('.nt-kl-abbrechen').click();
+    await oeffne();
+    assert.equal(d.querySelector('.vk-quartal').value, 'ohne');
+    assert.ok(d.querySelector('.vk-anderswo-ausblenden').checked);
+    assert.deepEqual(sichtbar(), ['1', '4']);
+});
+
+test('Nachschreibtermine: Export-Link je Termin', async () => {
+    const { d } = await starte('nachschreibtermine', SL, nachschreibFixtures(), { warteMs: 60 });
+
+    assert.equal(d.querySelector('.btn-nt-export').getAttribute('href'), '/api/nachschreibtermine/7/export');
 });
 
 test('Nachschreibtermine: für Lehrkräfte bleibt der Kurs ein reines Etikett', async () => {

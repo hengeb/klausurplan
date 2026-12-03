@@ -263,6 +263,11 @@ $router->put('/nachschreibtermine/{id}', function (array $p): array {
     return LehrkraftApi::putNachschreibtermin((int) $p['id'], Router::jsonBody());
 }, 'admin', 'stufenleitung');
 
+// CSV-Export der Teilnehmenden (Datei-Download)
+$router->get('/nachschreibtermine/{id}/export', function (array $p): never {
+    LehrkraftApi::exportNachschreibtermin((int) $p['id']);
+}, 'admin', 'stufenleitung', 'lehrkraft');
+
 $router->post('/nachschreibtermine/{id}/klausuren', function (array $p): array {
     return LehrkraftApi::postNachschreibterminKlausuren((int) $p['id'], Router::jsonBody());
 }, 'admin', 'stufenleitung');

@@ -39,7 +39,7 @@ DSGVO-konform (kein CDN, keine Analytics). Installation/Update für Menschen: [R
   nie lesen, ausgeben oder in Tests verwenden.**
 - **Neuer/geänderter Code bekommt Tests.** Unit-Tests prüfen Logik und *welche* Statements gesendet werden;
   ob das SQL stimmt, prüfen nur die Integrationstests → SQL-Änderungen immer dort absichern.
-- Stand: 366 PHP-Unit-, 100 Integrations-, 54 JS-Tests. Zeilenabdeckung von `src/`: Unit allein ≈ 99,0 %, Unit + Integration
+- Stand: 381 PHP-Unit-, 104 Integrations-, 56 JS-Tests. Zeilenabdeckung von `src/`: Unit allein ≈ 99,0 %, Unit + Integration
   ≈ 99,85 % (offen nur `exit`, private Konstruktoren). Nicht abgedeckt: `public/*.php`-Einstiegsskripte, `setup.php`, `bin/`.
 - Test-Nahtstellen im Produktivcode (nicht entfernen): `Support\Prozess::beenden()` statt `exit`,
   `Database::setInstance()`, `Router::jsonBody($roh)`, `MoodleApi::alleNutzer()/get()` (protected).
@@ -115,7 +115,8 @@ Namen deutsch, snake_case, Tabellen im Plural.
 - `benutzer` (`moodle_id` eindeutig, `kuerzel`, `email`, `stufe`, `extern`), `rollen`.
 - `stufen` (name + schuljahr) → `halbjahre` (stufe, abschnitt 1/2) → `kurse` (kurs_kuerzel eindeutig **je Halbjahr**,
   kursart `LK|GK`, `lehrer_kuerzel`, `lehrer_id`, `anzeigename`) → `kurs_schueler` (`name_roh` = „Nachname|Vorname“,
-  `schueler_id`, GOMSTH-`kursart`) und `klausuren` (klausur_nr, termin_datum/-uhrzeit, dauer_minuten; alles außer Kurs nullable).
+  `schueler_id`, GOMSTH-`kursart`) und `klausuren` (klausur_nr, termin_datum/-uhrzeit, dauer_minuten, `quartal` 1–4 im
+  Schuljahr – 1/2 im 1., 3/4 im 2. Halbjahr, serverseitig geprüft; alles außer Kurs nullable).
 - `anwesenheiten` (status `anwesend|fehlend|ausstehend`, `entschuldigt` NULL=offen/1/0), `nachschreibtermine`,
   `nachschreib_zuordnungen` (M:N Klausur↔Termin), `nachschreib_anwesenheiten`.
 - `email_benachrichtigungen` (Token, typ `erstmeldung|erinnerung`, `beantwortet_am`; pro Klausur beliebig viele
@@ -165,7 +166,7 @@ unabhängig voneinander per Zuordnung auf dasselbe Konto zeigen; `lehrer_zuordnu
 `benutzer_id`. Lehrkräfte ohne E-Mail sind in den Zuordnungs-Listen mit einem Hinweis („✉️ fehlt“) markiert.
 
 **Klausuren:** Einzeln anlegen (Stufe → Kurs, mehrere Klausuren je Kurs) oder Excel-Paste: Spalten `Kurs, Datum
-(TT.MM.JJJJ), Uhrzeit, Dauer` (Kopfzeile Pflicht, Reihenfolge egal; `Anzeigename`/`TN` ignoriert). Die CSV-Vorlage
+(TT.MM.JJJJ), Uhrzeit, Dauer, Quartal` (Kopfzeile Pflicht, Reihenfolge egal; `Anzeigename`/`TN` ignoriert). Die CSV-Vorlage
 (`GET /api/klausuren/vorlage?halbjahr_id=`) und der Import (`POST …/paste-import?halbjahr_id=`) beziehen sich auf ein
 gewähltes Halbjahr, weil Kurskürzel nur je Halbjahr eindeutig sind. Import-Priorität: gleicher Kurs+Datum → aktualisieren;
 Klausur ohne Datum → füllen; sonst neu. Undatierte Klausuren stehen unter den datierten. Nach dem Excel-Import
@@ -178,7 +179,13 @@ Nachschreibterminen sind die Kurs-Tags für Admin/Stufenleitung Buttons, die den
 ursprünglichen Klausur öffnen (`zeigeAnwesenheitDialog(k, nachSpeichern)`; die API liefert dafür je Klausur
 `termin_datum` der Originalklausur); nach dem Speichern wird die Liste neu geladen.
 Jeder Nachschreibtermin zeigt die Zahl seiner Nachschreiber*innen (Personen in mehreren Klausuren einmal gezählt, `zaehleNachschreiber`);
-„Klausuren verknüpfen“ ist ein Dialog (`zeigeKlausurVerknuepfungDialog`).
+„Klausuren verknüpfen“ ist ein Dialog (`zeigeKlausurVerknuepfungDialog`): Filter nach Quartal (Schuljahr+Quartal) und
+„bereits mit anderen Terminen verknüpfte ausblenden“, beides in `localStorage` gemerkt (`ladeEinstellung`, im iframe evtl.
+gesperrt → try/catch); mit anderen Terminen verknüpfte Klausuren sind ausgegraut (API: `nachschreibtermine` je Klausur bei
+`?nachschreiber=1`); angehakte Klausuren bleiben trotz Filter sichtbar. „Export (.csv)“ je Termin
+(`GET /api/nachschreibtermine/{id}/export`): Kurs, Lehrkraft, Schüler*in, Dauer der Originalklausur.
+**Quartal** setzen: Dialog „Klausur bearbeiten“, Einzelanlage, Excel-Import (optionale Spalte `Quartal`, „3“/„3. Quartal“;
+leer = vorhandenes behalten). `PUT /klausuren/{id}` ohne Schlüssel `quartal` lässt es unverändert.
 
 **E-Mail** (`Cron/cron_script.php`, stündlich; `Mail/`): Erstmeldung an die Fachlehrkraft, sobald der
 Klausurtermin (Datum+Uhrzeit; **ohne Uhrzeit gilt 12 Uhr**, ohne Datum nie) vergangen ist; solange danach keine Anwesenheit erfasst ist (egal ob per Mail-Link
@@ -213,7 +220,7 @@ der Rest des Cronjobs (Anwesenheits-Mails) läuft trotzdem weiter; der nächste 
 `…/moodle-schueler`, `…/externe-lehrkraefte[/{id}]`, `…/meine-stufen[/{id}]`, `…/lehrkraefte`, `…/halbjahre[/{id}/kurse]`,
 `…/halbjahr-vorschlag`, `…/kurse/{id}[/schueler|/lehrkraft|/zusatz-schueler[/{ks}]]`, `…/entschuldigung/{id}`,
 `…/email-ausloesen/{klausur}`, `…/daten/{halbjahr}` (löschen) · Klausuren: `/klausuren[/{id}]`, `/klausuren/vorlage`,
-`/klausuren/paste-import`, `/klausuren/meine-nachschreibtermine`, `/kurse` · `/nachschreibtermine[/{id}[/klausuren]]` ·
+`/klausuren/paste-import`, `/klausuren/meine-nachschreibtermine`, `/kurse` · `/nachschreibtermine[/{id}[/klausuren|/export]]` ·
 `/anwesenheit/{klausur}`, `/nachschreib-anwesenheit/{id}` · Schüler: `/schueler/meine-klausuren`, `…/meine-nachschreibtermine`.
 Feste Routen stehen **vor** Routen mit `{id}`. Die Rollen je Route stehen am Ende der Registrierung in `api.php`.
 

@@ -150,6 +150,19 @@ final class SchemaMigrationTest extends IntegrationTestCase
         $this->assertContains('lehrer_manuell', $this->spalten('kurse'));
     }
 
+    // ------------------------------------------------------------------ Migration 008: Quartal je Klausur
+
+    public function testMigration008LegtSpalteAnUndIstMehrfachAusfuehrbar(): void
+    {
+        $this->db->exec('ALTER TABLE klausuren DROP COLUMN quartal'); // Stand vor der Migration
+
+        $sql = (string) file_get_contents(__DIR__ . '/../../migrations/008_klausur_quartal.sql');
+        $this->db->exec($sql);
+        $this->db->exec($sql);
+
+        $this->assertContains('quartal', $this->spalten('klausuren'));
+    }
+
     // ------------------------------------------------------------------ Migrations-Runner (Setup-Seite)
 
     public function testRunnerSpieltAusstehendeDeltasEinOhneBereitsErledigtes(): void
@@ -157,6 +170,7 @@ final class SchemaMigrationTest extends IntegrationTestCase
         // Stand vor 007 und vor 002: Spalte lehrer_manuell fehlt, „raum“ ist noch da
         $this->db->exec('DROP TABLE IF EXISTS schema_migrationen');
         $this->db->exec('ALTER TABLE kurse DROP COLUMN lehrer_manuell');
+        $this->db->exec('ALTER TABLE klausuren DROP COLUMN quartal');
         $this->db->exec('ALTER TABLE klausuren ADD COLUMN raum VARCHAR(50)');
         $this->db->exec('ALTER TABLE nachschreibtermine ADD COLUMN raum VARCHAR(50)');
         $runner = new \Klausurplan\Models\Migrationen($this->db);
@@ -167,6 +181,7 @@ final class SchemaMigrationTest extends IntegrationTestCase
 
         $this->assertContains('007_kurs_lehrer_manuell.sql', $angewendet);
         $this->assertContains('lehrer_manuell', $this->spalten('kurse'));
+        $this->assertContains('quartal', $this->spalten('klausuren'));
         $this->assertNotContains('raum', $this->spalten('klausuren'));
         $this->assertNotContains('raum', $this->spalten('nachschreibtermine'));
         $this->assertSame([], $runner->ausstehend());

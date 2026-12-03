@@ -69,6 +69,7 @@ class LehrkraftApi
                     k.termin_datum,
                     k.termin_uhrzeit,
                     k.dauer_minuten,
+                    k.quartal,
                     k.erstellt_am,
                     kurs.id           AS kurs_id,
                     kurs.kurs_kuerzel,
@@ -139,8 +140,24 @@ class LehrkraftApi
                 $nsMap[$ns['klausur_id']][] = $ns;
             }
 
+            // Nachschreibtermine, mit denen die Klausuren schon verknüpft sind (für den Verknüpfungsdialog)
+            $ntStmt = $db->prepare(
+                "SELECT nz.klausur_id, nt.id, nt.termin_datum
+                 FROM nachschreib_zuordnungen nz
+                 JOIN nachschreibtermine nt ON nt.id = nz.nachschreibtermin_id
+                 WHERE nz.klausur_id IN ($platzhalter)
+                 ORDER BY nt.termin_datum IS NULL, nt.termin_datum, nt.id"
+            );
+            $ntStmt->execute($klausurIds);
+
+            $ntMap = [];
+            foreach ($ntStmt->fetchAll() as $nt) {
+                $ntMap[$nt['klausur_id']][] = ['id' => (int) $nt['id'], 'termin_datum' => $nt['termin_datum']];
+            }
+
             foreach ($klausuren as &$k) {
-                $k['nachschreiber'] = $nsMap[$k['id']] ?? [];
+                $k['nachschreiber']      = $nsMap[$k['id']] ?? [];
+                $k['nachschreibtermine'] = $ntMap[$k['id']] ?? [];
             }
             unset($k);
         }
@@ -155,7 +172,7 @@ class LehrkraftApi
     /**
      * Legt eine einzelne Klausur an.
      *
-     * Body: { kurs_id, klausur_nr?, termin_datum?, termin_uhrzeit?, dauer_minuten? }
+     * Body: { kurs_id, klausur_nr?, termin_datum?, termin_uhrzeit?, dauer_minuten?, quartal? }
      */
     public static function postKlausur(array $body): array
     {
@@ -186,12 +203,14 @@ class LehrkraftApi
         $dauer   = isset($body['dauer_minuten']) && (int) $body['dauer_minuten'] > 0
             ? (int) $body['dauer_minuten'] : null;
 
+        $quartal = self::validiertesQuartal($db, $kursId, $body['quartal'] ?? null);
+
         $benutzer = Session::getBenutzer();
 
         $db->prepare(
-            'INSERT INTO klausuren (kurs_id, klausur_nr, termin_datum, termin_uhrzeit, dauer_minuten, erstellt_von)
-             VALUES (?, ?, ?, ?, ?, ?)'
-        )->execute([$kursId, $klausurNr, $datum, $uhrzeit, $dauer, $benutzer['id']]);
+            'INSERT INTO klausuren (kurs_id, klausur_nr, termin_datum, termin_uhrzeit, dauer_minuten, quartal, erstellt_von)
+             VALUES (?, ?, ?, ?, ?, ?, ?)'
+        )->execute([$kursId, $klausurNr, $datum, $uhrzeit, $dauer, $quartal, $benutzer['id']]);
 
         return ['id' => (int) $db->lastInsertId(), 'klausur_nr' => $klausurNr];
     }
@@ -203,16 +222,18 @@ class LehrkraftApi
     /**
      * Aktualisiert eine Klausur.
      *
-     * Body: { termin_datum?, termin_uhrzeit?, dauer_minuten? }
+     * Body: { termin_datum?, termin_uhrzeit?, dauer_minuten?, quartal? }
+     * Fehlt der Schlüssel `quartal` ganz, bleibt das Quartal unverändert.
      */
     public static function putKlausur(int $id, array $body): array
     {
         Session::requireRolle('admin', 'stufenleitung');
         $db = Database::getInstance();
 
-        $stmt = $db->prepare('SELECT id FROM klausuren WHERE id = ?');
+        $stmt = $db->prepare('SELECT kurs_id FROM klausuren WHERE id = ?');
         $stmt->execute([$id]);
-        if ($stmt->fetchColumn() === false) {
+        $kursId = $stmt->fetchColumn();
+        if ($kursId === false) {
             http_response_code(404);
             throw new RuntimeException("Klausur $id nicht gefunden.");
         }
@@ -222,11 +243,20 @@ class LehrkraftApi
         $dauer   = isset($body['dauer_minuten']) && (int) $body['dauer_minuten'] > 0
             ? (int) $body['dauer_minuten'] : null;
 
-        $db->prepare(
-            'UPDATE klausuren
-             SET termin_datum = ?, termin_uhrzeit = ?, dauer_minuten = ?
-             WHERE id = ?'
-        )->execute([$datum, $uhrzeit, $dauer, $id]);
+        if (array_key_exists('quartal', $body)) {
+            $quartal = self::validiertesQuartal($db, (int) $kursId, $body['quartal']);
+            $db->prepare(
+                'UPDATE klausuren
+                 SET termin_datum = ?, termin_uhrzeit = ?, dauer_minuten = ?, quartal = ?
+                 WHERE id = ?'
+            )->execute([$datum, $uhrzeit, $dauer, $quartal, $id]);
+        } else {
+            $db->prepare(
+                'UPDATE klausuren
+                 SET termin_datum = ?, termin_uhrzeit = ?, dauer_minuten = ?
+                 WHERE id = ?'
+            )->execute([$datum, $uhrzeit, $dauer, $id]);
+        }
 
         return ['ok' => true];
     }
@@ -276,6 +306,11 @@ class LehrkraftApi
                 continue;
             }
 
+            if ($z['quartal'] !== null && !self::quartalPasstZumKurs($db, $kursId, $z['quartal'])) {
+                $fehler[] = ['zeile' => $i + 1, 'meldung' => self::quartalFehlermeldung($z['quartal'])];
+                continue;
+            }
+
             // Priorität 1: gleicher Kurs, gleiches Datum
             if ($z['termin_datum'] !== null) {
                 $stmt = $db->prepare('SELECT id FROM klausuren WHERE kurs_id = ? AND termin_datum = ?');
@@ -283,9 +318,10 @@ class LehrkraftApi
                 $vorhandeneId = $stmt->fetchColumn();
 
                 if ($vorhandeneId !== false) {
+                    // Leeres Quartal überschreibt ein bereits gesetztes nicht
                     $db->prepare(
-                        'UPDATE klausuren SET termin_uhrzeit = ?, dauer_minuten = ? WHERE id = ?'
-                    )->execute([$z['termin_uhrzeit'], $z['dauer_minuten'], $vorhandeneId]);
+                        'UPDATE klausuren SET termin_uhrzeit = ?, dauer_minuten = ?, quartal = COALESCE(?, quartal) WHERE id = ?'
+                    )->execute([$z['termin_uhrzeit'], $z['dauer_minuten'], $z['quartal'], $vorhandeneId]);
                     $aktualisiert++;
                     continue;
                 }
@@ -301,9 +337,9 @@ class LehrkraftApi
             if ($vorhandeneId !== false) {
                 $db->prepare(
                     'UPDATE klausuren
-                     SET termin_datum = ?, termin_uhrzeit = ?, dauer_minuten = ?
+                     SET termin_datum = ?, termin_uhrzeit = ?, dauer_minuten = ?, quartal = COALESCE(?, quartal)
                      WHERE id = ?'
-                )->execute([$z['termin_datum'], $z['termin_uhrzeit'], $z['dauer_minuten'], $vorhandeneId]);
+                )->execute([$z['termin_datum'], $z['termin_uhrzeit'], $z['dauer_minuten'], $z['quartal'], $vorhandeneId]);
                 $aktualisiert++;
                 continue;
             }
@@ -311,9 +347,9 @@ class LehrkraftApi
             // Priorität 3: neu anlegen
             $klausurNr = self::naechsteKlausurNr($db, $kursId);
             $db->prepare(
-                'INSERT INTO klausuren (kurs_id, klausur_nr, termin_datum, termin_uhrzeit, dauer_minuten, erstellt_von)
-                 VALUES (?, ?, ?, ?, ?, ?)'
-            )->execute([$kursId, $klausurNr, $z['termin_datum'], $z['termin_uhrzeit'], $z['dauer_minuten'], $benutzer['id']]);
+                'INSERT INTO klausuren (kurs_id, klausur_nr, termin_datum, termin_uhrzeit, dauer_minuten, quartal, erstellt_von)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)'
+            )->execute([$kursId, $klausurNr, $z['termin_datum'], $z['termin_uhrzeit'], $z['dauer_minuten'], $z['quartal'], $benutzer['id']]);
             $erstellt++;
         }
 
@@ -404,10 +440,10 @@ class LehrkraftApi
         fwrite($out, "\xEF\xBB\xBF"); // UTF-8 BOM für Excel
 
         // escape-Parameter explizit leer: Standardwert ist ab PHP 8.4 veraltet (Deprecated-Meldung würde die CSV verunreinigen)
-        fputcsv($out, ['Kurs', 'Anzeigename', 'TN', 'Datum', 'Uhrzeit', 'Dauer'], ';', '"', '');
+        fputcsv($out, ['Kurs', 'Anzeigename', 'TN', 'Datum', 'Uhrzeit', 'Dauer', 'Quartal'], ';', '"', '');
 
         foreach ($kurse as $k) {
-            fputcsv($out, [$k['kurs_kuerzel'], $k['anzeigename'], $k['anzahl'], '', '', ''], ';', '"', '');
+            fputcsv($out, [$k['kurs_kuerzel'], $k['anzeigename'], $k['anzahl'], '', '', '', ''], ';', '"', '');
         }
 
         fclose($out);
@@ -581,6 +617,75 @@ class LehrkraftApi
         return ['ok' => true, 'verknuepft' => count($klausurIds)];
     }
 
+    /**
+     * Sendet die Teilnehmenden eines Nachschreibtermins als CSV-Download
+     * (Kurs, Lehrkraft, Schüler*in, Dauer der ursprünglichen Klausur). Beendet die Anfrage.
+     * Nachschreiber*innen wie in der Übersicht: gefehlt und entschuldigt oder noch offen.
+     */
+    public static function exportNachschreibtermin(int $id): never
+    {
+        Session::requireRolle('admin', 'stufenleitung', 'lehrkraft');
+        $db = Database::getInstance();
+
+        $stmt = $db->prepare('SELECT termin_datum FROM nachschreibtermine WHERE id = ?');
+        $stmt->execute([$id]);
+        $termin = $stmt->fetch();
+        if ($termin === false) {
+            http_response_code(404);
+            throw new RuntimeException("Nachschreibtermin $id nicht gefunden.");
+        }
+
+        $stmt = $db->prepare(
+            "SELECT kurs.anzeigename  AS kurs_anzeigename,
+                    k.klausur_nr,
+                    k.dauer_minuten,
+                    kurs.lehrer_kuerzel,
+                    lb.vorname        AS lehrer_vorname,
+                    lb.nachname       AS lehrer_nachname,
+                    ks.name_roh,
+                    b.vorname,
+                    b.nachname
+             FROM nachschreib_zuordnungen nz
+             JOIN klausuren k      ON k.id    = nz.klausur_id
+             JOIN kurse kurs       ON kurs.id = k.kurs_id
+             LEFT JOIN benutzer lb ON lb.id   = kurs.lehrer_id
+             JOIN anwesenheiten a  ON a.klausur_id = k.id AND a.status = 'fehlend'
+                                  AND (a.entschuldigt IS NULL OR a.entschuldigt = 1)
+             JOIN kurs_schueler ks ON ks.id   = a.kurs_schueler_id
+             LEFT JOIN benutzer b  ON b.id    = ks.schueler_id
+             WHERE nz.nachschreibtermin_id = ?
+             ORDER BY kurs.anzeigename, k.klausur_nr, COALESCE(b.nachname, ks.name_roh), b.vorname"
+        );
+        $stmt->execute([$id]);
+        $zeilen = $stmt->fetchAll();
+
+        $dateiname = 'nachschreibtermin' . ($termin['termin_datum'] !== null ? '-' . $termin['termin_datum'] : "-$id");
+
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . $dateiname . '.csv"');
+        header('Cache-Control: no-cache, no-store');
+        header('Content-Security-Policy: default-src \'none\'');
+
+        $out = fopen('php://output', 'w');
+        fwrite($out, "\xEF\xBB\xBF"); // UTF-8 BOM für Excel
+
+        fputcsv($out, ['Kurs', 'Lehrkraft', 'Schüler*in', 'Dauer (Minuten)'], ';', '"', '');
+
+        foreach ($zeilen as $z) {
+            $kurs = $z['kurs_anzeigename'] . ((int) $z['klausur_nr'] > 1 ? " (Nr. {$z['klausur_nr']})" : '');
+            $lehrkraft = $z['lehrer_nachname'] !== null
+                ? self::nameMitKomma($z['lehrer_nachname'], $z['lehrer_vorname'])
+                : (string) ($z['lehrer_kuerzel'] ?? '');
+            $schueler = $z['nachname'] !== null
+                ? self::nameMitKomma($z['nachname'], $z['vorname'])
+                : self::nameMitKomma(...array_pad(explode('|', (string) $z['name_roh'], 2), 2, null));
+            fputcsv($out, [$kurs, $lehrkraft, $schueler, $z['dauer_minuten'] ?? ''], ';', '"', '');
+        }
+
+        fclose($out);
+        Prozess::beenden();
+    }
+
     // ------------------------------------------------------------------
     // Nachschreibtermine für Lehrkraft (eigene Kurse)
     // ------------------------------------------------------------------
@@ -747,6 +852,51 @@ class LehrkraftApi
         $stmt->execute([$kuerzel]);
         $id = $stmt->fetchColumn();
         return $id !== false ? (int) $id : null;
+    }
+
+    /** „Nachname, Vorname“ – ohne Vorname nur der Nachname. */
+    private static function nameMitKomma(string $nachname, ?string $vorname): string
+    {
+        $vorname = trim((string) $vorname);
+        return $vorname !== '' ? "$nachname, $vorname" : $nachname;
+    }
+
+    /**
+     * Prüft das Quartal (1–4 oder leer) und ob es zum Halbjahr des Kurses passt
+     * (1./2. Quartal → 1. Halbjahr, 3./4. → 2. Halbjahr). Wirft bei Fehlern 422.
+     */
+    private static function validiertesQuartal(\PDO $db, int $kursId, mixed $wert): ?int
+    {
+        if ($wert === null || $wert === '') {
+            return null;
+        }
+        $quartal = KlausurPasteParser::parseQuartal((string) $wert);
+        if ($quartal === null) {
+            http_response_code(422);
+            throw new RuntimeException('Ungültiges Quartal (erlaubt: 1 bis 4).');
+        }
+        if (!self::quartalPasstZumKurs($db, $kursId, $quartal)) {
+            http_response_code(422);
+            throw new RuntimeException(self::quartalFehlermeldung($quartal));
+        }
+        return $quartal;
+    }
+
+    private static function quartalPasstZumKurs(\PDO $db, int $kursId, int $quartal): bool
+    {
+        $stmt = $db->prepare(
+            'SELECT h.abschnitt FROM kurse k JOIN halbjahre h ON h.id = k.halbjahr_id WHERE k.id = ?'
+        );
+        $stmt->execute([$kursId]);
+        $abschnitt = $stmt->fetchColumn();
+        // Unbekannter Kurs: nichts zu prüfen (die Existenz prüft der Aufrufer)
+        return $abschnitt === false || (int) ceil($quartal / 2) === (int) $abschnitt;
+    }
+
+    private static function quartalFehlermeldung(int $quartal): string
+    {
+        $halbjahr = (int) ceil($quartal / 2);
+        return "Das $quartal. Quartal liegt im $halbjahr. Halbjahr – der Kurs gehört aber zum anderen Halbjahr.";
     }
 
     private static function naechsteKlausurNr(\PDO $db, int $kursId): int

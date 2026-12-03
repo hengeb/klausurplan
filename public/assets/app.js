@@ -1962,7 +1962,7 @@ function renderKlausurZeile(k) {
             <td class="td-kurs">${escHtml(k.kurs_anzeigename)}${k.klausur_nr > 1 ? ` <span class="klausur-nr">(Nr. ${k.klausur_nr})</span>` : ''}</td>
             <td data-label="Art">${escHtml(k.kursart)}</td>
             <td data-label="Lehrkraft">${lk}${lkManuell}</td>
-            <td data-label="Datum">${datum}</td>
+            <td data-label="Datum">${datum}${k.quartal ? `<br><small class="hinweis">${quartalText(k.quartal)}</small>` : ''}</td>
             <td data-label="Uhrzeit">${uhrzeit}</td>
             <td data-label="Dauer">${dauer}</td>
             <td data-label="TN">${k.schueler_anzahl}</td>
@@ -2059,6 +2059,10 @@ function zeigeKlausurBearbeitenDialog(k, nachSpeichern) {
                 <input type="number" id="dlg-dauer" min="1" max="600" value="${k.dauer_minuten ?? ''}">
             </div>
             <div class="formular-gruppe">
+                <label for="dlg-quartal">Quartal</label>
+                <select id="dlg-quartal">${quartalOptionen(k.abschnitt, k.quartal)}</select>
+            </div>
+            <div class="formular-gruppe">
                 <label for="dlg-lehrkraft">Lehrkraft des Kurses</label>
                 <select id="dlg-lehrkraft" disabled><option>Wird geladen…</option></select>
             </div>
@@ -2095,6 +2099,7 @@ function zeigeKlausurBearbeitenDialog(k, nachSpeichern) {
                     termin_datum:    overlay.querySelector('#dlg-datum').value   || null,
                     termin_uhrzeit:  overlay.querySelector('#dlg-uhrzeit').value || null,
                     dauer_minuten:   parseInt(overlay.querySelector('#dlg-dauer').value) || null,
+                    quartal:         parseInt(overlay.querySelector('#dlg-quartal').value) || null,
                 }),
             });
             overlay.remove();
@@ -2178,6 +2183,10 @@ function renderKlausurNeuFormular(el, kurse, nachSpeichern) {
                 <label for="neu-dauer">Dauer (Minuten)</label>
                 <input type="number" id="neu-dauer" min="1" max="600" placeholder="z.B. 90">
             </div>
+            <div class="formular-gruppe">
+                <label for="neu-quartal">Quartal</label>
+                <select id="neu-quartal">${quartalOptionen(null, null)}</select>
+            </div>
             <div class="formular-zeile">
                 <button class="btn" id="neu-speichern">Klausur anlegen</button>
             </div>
@@ -2186,10 +2195,19 @@ function renderKlausurNeuFormular(el, kurse, nachSpeichern) {
         </div>
     `;
 
+    // Quartal-Auswahl passend zum Halbjahr des gewählten Kurses (Auswahl bleibt erhalten, wenn sie passt)
+    const aktualisiereQuartale = () => {
+        const kurs = kurse.find(k => k.id == el.querySelector('#neu-kurs').value);
+        const sel  = el.querySelector('#neu-quartal');
+        sel.innerHTML = quartalOptionen(kurs?.abschnitt ?? null, parseInt(sel.value) || null);
+    };
+
     el.querySelector('#neu-stufe').addEventListener('change', e => {
         el.querySelector('#neu-kurs').innerHTML =
             `<option value="">– Kurs wählen –</option>${kursOptionen(e.target.value)}`;
+        aktualisiereQuartale();
     });
+    el.querySelector('#neu-kurs').addEventListener('change', aktualisiereQuartale);
 
     el.querySelector('#neu-speichern').addEventListener('click', async () => {
         const btn     = el.querySelector('#neu-speichern');
@@ -2215,6 +2233,7 @@ function renderKlausurNeuFormular(el, kurse, nachSpeichern) {
                     termin_datum:   el.querySelector('#neu-datum').value   || null,
                     termin_uhrzeit: el.querySelector('#neu-uhrzeit').value || null,
                     dauer_minuten:  parseInt(el.querySelector('#neu-dauer').value) || null,
+                    quartal:        parseInt(el.querySelector('#neu-quartal').value) || null,
                 }),
             });
             okEl.textContent = '✓ Klausur angelegt.';
@@ -2275,13 +2294,14 @@ async function ladePasteImport(el, nachImport) {
             <p>
                 Wähle zuerst die Stufe (mit Halbjahr) aus, für die du Klausurtermine einträgst.
                 Die Vorlage enthält dann alle Kurse dieser Stufe.
-                Öffne sie in Excel, trage Datum, Uhrzeit und Dauer ein.
+                Öffne sie in Excel, trage Datum, Uhrzeit, Dauer und optional das Quartal (1–4) ein.
                 Dann alles markieren (Strg+A), kopieren (Strg+C), in das Textfeld unten klicken und einfügen (Strg+V).
             </p>
             <p class="hinweis">
                 Datum im Format <strong>TT.MM.JJJJ</strong> als Text eingeben
                 (Zellen ggf. als Text formatieren, damit Excel das Datum nicht umwandelt).
                 Die Spalten "Anzeigename" und "TN" werden beim Import ignoriert.
+                Das Quartal zählt im Schuljahr (1./2. im ersten, 3./4. im zweiten Halbjahr); ist es leer, bleibt ein schon gesetztes Quartal erhalten.
                 Der Import gilt für die oben ausgewählte Stufe.
             </p>
             <div class="formular-gruppe" style="max-width:420px">
@@ -2316,7 +2336,6 @@ function parsePasteVorschau(text, vorschauEl, nachImport, holeHalbjahrId) {
     }
 
     const header = zeilen[0].split('\t').map(h => h.trim().toLowerCase());
-    const felder  = ['kurs', 'datum', 'uhrzeit', 'dauer'];
     const fehlendeFelder = ['kurs'].filter(f => !header.includes(f));
 
     if (fehlendeFelder.length > 0) {
@@ -2339,13 +2358,14 @@ function parsePasteVorschau(text, vorschauEl, nachImport, holeHalbjahrId) {
             <td>${escHtml(d.datum ?? '')}</td>
             <td>${escHtml(d.uhrzeit ?? '')}</td>
             <td>${escHtml(d.dauer ?? '')}</td>
+            <td>${escHtml(d.quartal ?? '')}</td>
         </tr>`).join('');
 
     vorschauEl.innerHTML = `
         <div class="tabelle-wrapper" style="margin-top:1rem">
             <p class="tabelle-hinweis">${daten.length} Zeile(n) erkannt. Vorschau:</p>
             <table class="klausur-tabelle">
-                <thead><tr><th>#</th><th>Kurs</th><th>Datum</th><th>Uhrzeit</th><th>Dauer</th></tr></thead>
+                <thead><tr><th>#</th><th>Kurs</th><th>Datum</th><th>Uhrzeit</th><th>Dauer</th><th>Quartal</th></tr></thead>
                 <tbody>${zeileHtml}</tbody>
             </table>
         </div>
@@ -2674,7 +2694,9 @@ function renderNachschreibtermineList(el, termine) {
                 <span class="nt-datum">${datum}, ${uhrzeit} Uhr ${anzahlHtml}</span>
                 <div class="nt-aktionen">
                     ${hatRolle('admin', 'stufenleitung', 'lehrkraft') ? `
-                    <button class="btn btn-klein btn-sekundaer btn-nt-anwesenheit" data-id="${t.id}">Anwesenheit</button>` : ''}
+                    <button class="btn btn-klein btn-sekundaer btn-nt-anwesenheit" data-id="${t.id}">Anwesenheit</button>
+                    <a class="btn btn-klein btn-sekundaer btn-nt-export" href="/api/nachschreibtermine/${t.id}/export"
+                       title="Teilnehmende als Tabelle (CSV, öffnet in Excel): Kurs, Lehrkraft, Schüler*in, Dauer">Export (.csv)</a>` : ''}
                     ${hatRolle('admin', 'stufenleitung') ? `
                     <button class="btn-icon btn-nt-bearbeiten" data-id="${t.id}" title="Bearbeiten">✏️</button>
                     <button class="btn-icon btn-icon-gefahr btn-nt-loeschen" data-id="${t.id}" title="Löschen">🗑️</button>
@@ -2929,12 +2951,36 @@ function renderKlausurVerknuepfung(el, ntId, alleKlausuren, bereitsVerknuepft, n
         el.dataset.hatKonflikte = konflikte.size > 0 ? '1' : '0';
     }
 
+    // Filter: Quartal (Schuljahr + Quartal) und „anderweitig verknüpfte ausblenden“, beides in localStorage gemerkt
+    const quartalSchluessel = k => k.quartal ? `${k.schuljahr}|${k.quartal}` : 'ohne';
+    const quartale = [...new Set(alleKlausuren.filter(k => k.quartal).map(quartalSchluessel))].sort();
+    const hatOhneQuartal = alleKlausuren.some(k => !k.quartal);
+    const gemerktesQuartal = ladeEinstellung(EINSTELLUNG_VK_QUARTAL, 'alle');
+    const quartalWahl = quartale.includes(gemerktesQuartal) || (gemerktesQuartal === 'ohne' && hatOhneQuartal)
+        ? gemerktesQuartal : 'alle';
+    const quartalOptionenHtml = [
+        `<option value="alle">Alle Quartale</option>`,
+        ...quartale.map(q => {
+            const [schuljahr, nr] = q.split('|');
+            return `<option value="${escHtml(q)}"${q === quartalWahl ? ' selected' : ''}>${quartalText(nr)} ${escHtml(schuljahr)}</option>`;
+        }),
+        hatOhneQuartal ? `<option value="ohne"${quartalWahl === 'ohne' ? ' selected' : ''}>Ohne Quartal</option>` : '',
+    ].join('');
+    const anderswoAusblenden = ladeEinstellung(EINSTELLUNG_VK_AUSBLENDEN, '0') === '1';
+
+    // Andere Nachschreibtermine, mit denen eine Klausur schon verknüpft ist
+    const andereTermine = k => (k.nachschreibtermine ?? []).filter(t => t.id !== ntId);
+
     // HTML bauen
     const zeilen = alleKlausuren.map(k => {
         const nachschreiber = k.nachschreiber ?? [];
         const datumStr = k.termin_datum ? formatDatum(k.termin_datum) : '';
         const dauerStr = k.dauer_minuten ? `${k.dauer_minuten} min` : '';
-        const meta = [datumStr, dauerStr].filter(Boolean).join(', ');
+        const meta = [datumStr, dauerStr, k.quartal ? quartalText(k.quartal) : ''].filter(Boolean).join(', ');
+        const anderswo = andereTermine(k);
+        const anderswoHtml = anderswo.length > 0
+            ? `<span class="vk-anderswo-hinweis">🔗 bereits verknüpft: ${anderswo.map(t => t.termin_datum ? formatDatum(t.termin_datum) : 'Termin ohne Datum').join(', ')}</span>`
+            : '';
         const nsSpans = nachschreiber.map(ns => {
             const key = escHtml(nsKey(ns));
             return `<span class="vk-schueler" data-key="${key}">${schuelerAnzeigename(ns)}</span>`;
@@ -2944,10 +2990,11 @@ function renderKlausurVerknuepfung(el, ntId, alleKlausuren, bereitsVerknuepft, n
             : '<span class="vk-keine-ns">–</span>';
 
         return `
-        <label class="check-zeile vk-zeile">
+        <label class="check-zeile vk-zeile${anderswo.length > 0 ? ' vk-anderswo' : ''}" data-quartal="${escHtml(quartalSchluessel(k))}">
             <input type="checkbox" value="${k.id}" ${bereitsIds.has(k.id) ? 'checked' : ''}>
             <span class="vk-kursblock">
                 <span class="vk-kursname">${escHtml(k.kurs_anzeigename)}${k.klausur_nr > 1 ? ` <span class="klausur-nr">(Nr. ${k.klausur_nr})</span>` : ''}${meta ? ` <span class="hinweis">– ${meta}</span>` : ''}</span>
+                ${anderswoHtml}
                 <span class="vk-nachschreiber">${nsHtml}</span>
             </span>
         </label>`;
@@ -2956,8 +3003,13 @@ function renderKlausurVerknuepfung(el, ntId, alleKlausuren, bereitsVerknuepft, n
     el.innerHTML = `
         <div class="nt-formular">
             <p class="vk-summary"></p>
+            <div class="vk-filter">
+                <label>Quartal <select class="vk-quartal">${quartalOptionenHtml}</select></label>
+                <label class="vk-filter-check"><input type="checkbox" class="vk-anderswo-ausblenden"${anderswoAusblenden ? ' checked' : ''}>
+                    Bereits mit anderen Terminen verknüpfte ausblenden</label>
+            </div>
             <p><strong>Klausuren für diesen Nachschreibtermin:</strong></p>
-            <div class="check-liste vk-liste">${zeilen || '<p class="hinweis">Keine Klausuren vorhanden.</p>'}</div>
+            <div class="check-liste vk-liste">${zeilen || '<p class="hinweis">Keine Klausuren vorhanden.</p>'}<p class="hinweis vk-nichts-sichtbar versteckt">Keine Klausuren für diese Auswahl.</p></div>
             <div class="formular-zeile" style="margin-top:.75rem">
                 <button class="btn nt-kl-speichern">Speichern</button>
                 <button class="btn btn-sekundaer nt-kl-abbrechen">Abbrechen</button>
@@ -2966,7 +3018,32 @@ function renderKlausurVerknuepfung(el, ntId, alleKlausuren, bereitsVerknuepft, n
         </div>
     `;
 
+    // Ausgewählte Klausuren bleiben immer sichtbar, damit nichts unbemerkt verknüpft bleibt
+    function wendeFilterAn() {
+        const quartal   = el.querySelector('.vk-quartal').value;
+        const ausblenden = el.querySelector('.vk-anderswo-ausblenden').checked;
+        let sichtbar = 0;
+        el.querySelectorAll('.vk-zeile').forEach(zeile => {
+            const gewaehlt = zeile.querySelector('input').checked;
+            const passt = (quartal === 'alle' || zeile.dataset.quartal === quartal)
+                && !(ausblenden && zeile.classList.contains('vk-anderswo'));
+            zeile.classList.toggle('versteckt', !gewaehlt && !passt);
+            if (gewaehlt || passt) sichtbar++;
+        });
+        el.querySelector('.vk-nichts-sichtbar').classList.toggle('versteckt', sichtbar > 0 || alleKlausuren.length === 0);
+    }
+
     aktualisiereAnzeige();
+    wendeFilterAn();
+
+    el.querySelector('.vk-quartal').addEventListener('change', e => {
+        speichereEinstellung(EINSTELLUNG_VK_QUARTAL, e.target.value);
+        wendeFilterAn();
+    });
+    el.querySelector('.vk-anderswo-ausblenden').addEventListener('change', e => {
+        speichereEinstellung(EINSTELLUNG_VK_AUSBLENDEN, e.target.checked ? '1' : '0');
+        wendeFilterAn();
+    });
 
     el.querySelectorAll('.vk-liste input[type="checkbox"]').forEach(cb => {
         cb.addEventListener('change', () => {
@@ -3009,6 +3086,43 @@ function renderKlausurVerknuepfung(el, ntId, alleKlausuren, bereitsVerknuepft, n
 // ---------------------------------------------------------------------------
 // Hilfs­funktionen
 // ---------------------------------------------------------------------------
+
+/** „3. Quartal“ */
+function quartalText(q) {
+    return `${parseInt(q)}. Quartal`;
+}
+
+/**
+ * <option>-Liste für die Quartal-Auswahl einer Klausur: im 1. Halbjahr Quartal 1/2, im 2. Halbjahr 3/4
+ * (ohne bekanntes Halbjahr alle vier). Ein bereits gesetzter Wert bleibt wählbar.
+ */
+function quartalOptionen(abschnitt, aktuell) {
+    const a = parseInt(abschnitt);
+    const moeglich = a === 1 || a === 2 ? [2 * a - 1, 2 * a] : [1, 2, 3, 4];
+    const akt = parseInt(aktuell) || null;
+    return `<option value="">– kein Quartal –</option>` + moeglich.map(q =>
+        `<option value="${q}"${q === akt ? ' selected' : ''}>${quartalText(q)}</option>`).join('');
+}
+
+// Einstellungen im Browser merken (localStorage kann im Moodle-iframe gesperrt sein → dann eben nicht)
+const EINSTELLUNG_VK_QUARTAL    = 'klausurplan.verknuepfung.quartal';
+const EINSTELLUNG_VK_AUSBLENDEN = 'klausurplan.verknuepfung.anderswoAusblenden';
+
+function ladeEinstellung(schluessel, standard) {
+    try {
+        return localStorage.getItem(schluessel) ?? standard;
+    } catch {
+        return standard;
+    }
+}
+
+function speichereEinstellung(schluessel, wert) {
+    try {
+        localStorage.setItem(schluessel, wert);
+    } catch {
+        // ohne Speicher: Auswahl gilt nur bis zum Schließen
+    }
+}
 
 /**
  * Ist der Klausurtermin vorbei? Ohne Uhrzeit gilt – wie im Cronjob – 12 Uhr.
